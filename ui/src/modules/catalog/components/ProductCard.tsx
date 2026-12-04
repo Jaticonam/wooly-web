@@ -185,7 +185,7 @@ export function ProductCard({
             className="card-product-meta mb-1.5 flex flex-wrap items-center justify-center gap-0.5"
           >
             <span className="card-product-code rounded-full bg-slate-100 px-2 py-[3px] text-[9px] font-black uppercase text-slate-500">
-              {p.id}
+              {p.code ?? "Sin código"}
             </span>
 
             <span

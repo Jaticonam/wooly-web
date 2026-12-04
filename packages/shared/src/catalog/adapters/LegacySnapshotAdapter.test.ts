@@ -517,3 +517,49 @@ describe(
     );
   },
 );
+
+describe("W-PUBLIC-PROFILE-01 CORE categories", () => {
+  it("resuelve UUID por slug y conserva la identidad del producto", () => {
+    const categoryId = "e24979ec-eafd-409a-a61e-01acc0035977";
+    const productId = "9ff7e86f-6d4b-4523-9a97-a73cedd614af";
+
+    const result = validateAndAdaptCatalogSnapshotToLegacy(
+      createSnapshot({
+        categories: [
+          createCategory({
+            id: categoryId,
+            slug: "flores",
+          }),
+        ],
+        products: [
+          createProduct({
+            id: productId,
+            code: "CT-554",
+            categoryId,
+          }),
+        ],
+      }),
+      adapterOptions,
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw Error("Snapshot invalido");
+
+    expect(result.data.categories).toEqual(["flores"]);
+
+    expect(result.data.productsByCategory.has(categoryId))
+      .toBe(false);
+
+    expect(result.data.productsByCategory.get("flores"))
+      .toEqual([
+        expect.objectContaining({
+          id: productId,
+          code: "CT-554",
+          category: "flores",
+          status: "publicado",
+          price_1: 10,
+          stock: 20,
+        }),
+      ]);
+  });
+});

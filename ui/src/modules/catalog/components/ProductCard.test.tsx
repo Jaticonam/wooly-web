@@ -423,3 +423,31 @@ describe("W-UX-01 wholesale shortcuts", () => {
     expect(onAddToCart).toHaveBeenCalledTimes(3);
   });
 });
+
+
+describe("W-PUBLIC-PROFILE-01 commercial code", () => {
+  it("muestra el codigo comercial sin exponer el UUID", () => {
+    const product = createProduct({
+      id: "9ff7e86f-6d4b-4523-9a97-a73cedd614af",
+      code: "CT-554",
+      category: "flores",
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProductCard
+          product={product}
+          onAddToCart={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(
+      container.querySelector(".card-product-code")
+    ).toHaveTextContent("CT-554");
+
+    expect(
+      container.querySelector(".card-product-code")
+    ).not.toHaveTextContent(product.id);
+  });
+});

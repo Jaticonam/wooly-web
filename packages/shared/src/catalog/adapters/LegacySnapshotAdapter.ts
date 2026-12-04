@@ -148,6 +148,13 @@ export function adaptCatalogSnapshotToLegacy(
   options:
     LegacySnapshotAdapterOptions,
 ): CatalogSnapshotCompatibilityResult {
+  const categorySlugs = new Map(
+    snapshot.categories.map(category => [
+      category.id,
+      category.slug as CatalogCategoryId,
+    ]),
+  );
+
   const categories =
     snapshot.categories
       .map(
@@ -172,7 +179,7 @@ export function adaptCatalogSnapshotToLegacy(
       )
       .map(
         ({ category }) =>
-          category.id as
+          category.slug as
             CatalogCategoryId,
       );
 
@@ -210,7 +217,7 @@ export function adaptCatalogSnapshotToLegacy(
   snapshot.categories.forEach(
     (category) => {
       mutableProductsByCategory.set(
-        category.id as
+        category.slug as
           CatalogCategoryId,
         [],
       );
@@ -231,17 +238,23 @@ export function adaptCatalogSnapshotToLegacy(
         );
 
       const categoryId =
-        contract.categoryId as
-          CatalogCategoryId;
+        categorySlugs.get(contract.categoryId);
+
+      if (categoryId === undefined) {
+        throw new Error(
+          "Snapshot product category is unresolved.",
+        );
+      }
 
       const products =
         mutableProductsByCategory.get(
           categoryId,
         ) ?? [];
 
-      products.push(
-        adaptation.product,
-      );
+      products.push({
+        ...adaptation.product,
+        category: categoryId,
+      });
 
       mutableProductsByCategory.set(
         categoryId,
@@ -256,8 +269,7 @@ export function adaptCatalogSnapshotToLegacy(
               contract.id,
             sku:
               contract.sku,
-            categoryId:
-              contract.categoryId,
+            categoryId,
             code:
               issue.code,
             path:
@@ -283,8 +295,7 @@ export function adaptCatalogSnapshotToLegacy(
                 contract.id,
               sku:
                 contract.sku,
-              categoryId:
-                contract.categoryId,
+              categoryId,
               volumePrice,
             });
           },

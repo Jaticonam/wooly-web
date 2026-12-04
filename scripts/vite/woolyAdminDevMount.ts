@@ -1,7 +1,7 @@
 import path from "node:path";
 import { z } from "zod";
 
-import { createServer } from "vite";
+import { createServer, loadEnv } from "vite";
 import type { Connect, Plugin, ViteDevServer } from "vite";
 
 import { REPO_ROOT } from "./woolyViteShared";
@@ -110,7 +110,9 @@ async function readSyncBrand(
   return { brandId, categories: config.data.categories, products: products.data };
 }
 
-function coreSyncReadMiddleware(): Connect.NextHandleFunction {
+function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
+  // Configuración privada de Node; nunca usar variables VITE_ para secretos.
+  const configuredReadKey = loadEnv(mode, REPO_ROOT, "WOOLY_CORE_SYNC_PROD_READ_KEY").WOOLY_CORE_SYNC_PROD_READ_KEY?.trim();
   return (req, res, next) => {
     if ((req.url ?? "").split("?")[0] !== CORE_SYNC_PATH) return next();
     const send = (status: number, data: unknown) => {
@@ -120,9 +122,6 @@ function coreSyncReadMiddleware(): Connect.NextHandleFunction {
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.end(JSON.stringify(data));
     };
-    if (process.env.WOOLY_CORE_SYNC_READ_ENABLED !== "true") {
-      return send(404, { success: false, code: "CORE_SYNC_DISABLED" });
-    }
     const peer = req.socket.remoteAddress;
     const host = req.headers.host;
     const origin = req.headers.origin;
@@ -137,7 +136,7 @@ function coreSyncReadMiddleware(): Connect.NextHandleFunction {
       return send(405, { success: false, code: "CORE_SYNC_READ_ONLY" });
     }
     const cookie = req.headers.cookie;
-    const prodKey = process.env.WOOLY_CORE_SYNC_PROD_READ_KEY?.trim();
+    const prodKey = process.env.WOOLY_CORE_SYNC_PROD_READ_KEY?.trim() || configuredReadKey;
     if (!cookie) return send(401, { success: false, code: "ADMIN_SESSION_REQUIRED" });
     if (!prodKey) return send(503, { success: false, code: "CORE_SYNC_PROD_READ_NOT_CONFIGURED" });
     void (async () => {
@@ -212,7 +211,7 @@ export function woolyAdminDevMount(): Plugin {
       };
 
       /* Registrado antes de los middlewares internos de Público (incluido su fallback SPA). */
-      server.middlewares.use(coreSyncReadMiddleware());
+      server.middlewares.use(coreSyncReadMiddleware(server.config.mode));
       server.middlewares.use(adminMiddleware);
 
       httpServer.once("close", () => {

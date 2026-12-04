@@ -1,4 +1,6 @@
 import { NavLink, useLocation } from "react-router-dom";
+import { useState } from "react";
+import { z } from "zod";
 import { Database, ExternalLink, Images, Sheet, Workflow } from "lucide-react";
 
 import AdminShell from "@/modules/admin/components/AdminShell/AdminShell";
@@ -6,6 +8,69 @@ import SheetsMasterPanel from "@/modules/products-admin/components/SheetsMasterP
 import { useQueryClient } from "@tanstack/react-query";
 
 const basePath = "/admin/integrations";
+
+const syncSnapshotSchema = z.object({
+  success: z.literal(true),
+  contract: z.literal("wooly-core-sync.read.v1"),
+  readOnly: z.literal(true),
+  brand: z.literal("wooly"),
+  test: z.object({ categories: z.array(z.unknown()), products: z.array(z.object({ code: z.string().nullable() })) }),
+  production: z.object({ categories: z.array(z.unknown()), products: z.array(z.object({ code: z.string().nullable() })) }),
+});
+type SyncSnapshot = z.infer<typeof syncSnapshotSchema>;
+
+function CoreSyncReadPanel() {
+  const [snapshot, setSnapshot] = useState<SyncSnapshot | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function inspect() {
+    setBusy(true);
+    setSnapshot(null);
+    setError("");
+    try {
+      const response = await fetch("/wooly-core-sync/snapshot", {
+        method: "GET", credentials: "same-origin", cache: "no-store",
+        headers: { "X-Wooly-Sync": "1", Accept: "application/json" },
+        signal: AbortSignal.timeout(60000),
+      });
+      const data: unknown = await response.json();
+      if (!response.ok) {
+        const failure = z.object({ code: z.string().regex(/^[A-Z0-9_]+$/) }).safeParse(data);
+        throw new Error(failure.success ? failure.data.code : "CORE_SYNC_HTTP_" + response.status);
+      }
+      setSnapshot(syncSnapshotSchema.parse(data));
+    } catch (failure) {
+      setError(failure instanceof Error && /^[A-Z0-9_]+$/.test(failure.message)
+        ? failure.message : "CORE_SYNC_READ_FAILED");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-5 space-y-4 border-t border-slate-200 pt-4">
+      <h3 className="font-semibold text-slate-900">CORE TEST → PRODUCCIÓN</h3>
+      <p className="text-sm text-slate-600">
+        Consulta de ambos entornos en modo de solo lectura. No modifica registros.
+      </p>
+      <button type="button" disabled={busy} onClick={() => void inspect()}
+        className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+        {busy ? "Consultando…" : "Consultar ambos entornos"}
+      </button>
+      {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+      {snapshot ? (
+        <div role="status" className="grid gap-3 sm:grid-cols-2">
+          {([["CORE TEST", snapshot.test], ["CORE PRODUCCIÓN", snapshot.production]] as const).map(([label, data]) => (
+            <div key={label} className="rounded-lg border border-slate-200 p-3">
+              <h4 className="font-semibold text-slate-900">{label}</h4>
+              <p className="text-sm text-slate-600">Productos recibidos: {data.products.length}</p>
+              <p className="text-sm text-slate-600">Categorías recibidas: {data.categories.length}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 const sections = [
   { slug: "google-sheets", label: "Google Sheets", icon: Sheet },
@@ -102,6 +167,7 @@ export default function IntegrationsPage() {
             <NavLink to="/admin" className="mt-4 inline-block text-sm font-semibold text-cyan-700">
               Abrir Product Explorer
             </NavLink>
+            {import.meta.env.DEV ? <CoreSyncReadPanel /> : null}
           </section>
         ) : null}
 

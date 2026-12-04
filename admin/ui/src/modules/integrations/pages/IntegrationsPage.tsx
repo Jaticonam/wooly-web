@@ -9,15 +9,144 @@ import { useQueryClient } from "@tanstack/react-query";
 
 const basePath = "/admin/integrations";
 
+const syncCategorySchema = z.object({
+  id: z.string(), code: z.string().min(1), name: z.string(), slug: z.string(), status: z.string(),
+});
+const syncProductSchema = z.object({
+  id: z.string(), code: z.string().nullable(), name: z.string(), slug: z.string(),
+  description: z.string().nullable(), status: z.string(),
+  category: z.object({ id: z.string(), code: z.string() }).nullable(),
+});
+const syncBrandSchema = z.object({
+  categories: z.array(syncCategorySchema), products: z.array(syncProductSchema),
+});
 const syncSnapshotSchema = z.object({
   success: z.literal(true),
   contract: z.literal("wooly-core-sync.read.v1"),
   readOnly: z.literal(true),
   brand: z.literal("wooly"),
-  test: z.object({ categories: z.array(z.unknown()), products: z.array(z.object({ code: z.string().nullable() })) }),
-  production: z.object({ categories: z.array(z.unknown()), products: z.array(z.object({ code: z.string().nullable() })) }),
+  test: syncBrandSchema,
+  production: syncBrandSchema,
 });
 type SyncSnapshot = z.infer<typeof syncSnapshotSchema>;
+
+type SyncStatus = "NEW" | "MODIFIED" | "SYNCED" | "PROD_ONLY" | "BLOCKED";
+type SyncRow = {
+  key: string; entity: "Categoría" | "Producto"; code: string;
+  name: string; status: SyncStatus; differences: string[];
+};
+type Comparable = { id: string; code: string | null; name: string; slug: string; };
+
+function compareEntities<T extends Comparable>(
+  entity: SyncRow["entity"], source: T[], target: T[],
+  fields: (row: T) => Record<string, unknown>,
+): SyncRow[] {
+  const counts = (rows: T[]) => {
+    const map = new Map<string, number>();
+    for (const row of rows) if (row.code) map.set(row.code, (map.get(row.code) ?? 0) + 1);
+    return map;
+  };
+  const sc = counts(source), tc = counts(target);
+  const targetByCode = new Map(target.filter(row => row.code).map(row => [row.code, row]));
+  const out: SyncRow[] = [];
+  for (const row of source) {
+    const existing = targetByCode.get(row.code);
+    const conflicts = !row.code || row.code.trim() !== row.code ||
+      (sc.get(row.code) ?? 0) > 1 || (tc.get(row.code) ?? 0) > 1 ||
+      target.some(other => other.slug === row.slug && other.code !== row.code);
+    const a = fields(row), b = existing ? fields(existing) : {};
+    const differences = existing ? Object.keys(a).filter(key => a[key] !== b[key]) : [];
+    out.push({ key: entity + ":TEST:" + row.id, entity, code: row.code ?? "Sin código",
+      name: row.name, status: conflicts ? "BLOCKED" : !existing ? "NEW" : differences.length ? "MODIFIED" : "SYNCED",
+      differences: conflicts ? ["Identidad ausente, duplicada o slug en conflicto"] : differences });
+  }
+  for (const row of target) {
+    if (row.code && sc.has(row.code)) continue;
+    out.push({ key: entity + ":PROD:" + row.id, entity, code: row.code ?? "Sin código",
+      name: row.name, status: "PROD_ONLY", differences: [] });
+  }
+  return out;
+}
+
+export function compareCoreSyncSnapshot(snapshot: SyncSnapshot): SyncRow[] {
+  const categories = compareEntities("Categoría", snapshot.test.categories, snapshot.production.categories,
+    row => ({ nombre: row.name, slug: row.slug, estado: row.status }));
+  const products = compareEntities("Producto", snapshot.test.products, snapshot.production.products,
+    row => ({ nombre: row.name, slug: row.slug, descripción: row.description, categoría: row.category?.code ?? null }));
+  for (const row of products) {
+    if (row.status !== "NEW") continue;
+    const product = snapshot.test.products.find(item => "Producto:TEST:" + item.id === row.key);
+    const categoryCode = product?.category?.code;
+    if (!categoryCode || !snapshot.test.categories.some(item => item.code === categoryCode) ||
+        !categories.some(item => item.code === categoryCode && item.status !== "BLOCKED" && item.status !== "PROD_ONLY")) {
+      row.status = "BLOCKED";
+      row.differences.push("Categoría de origen no válida");
+    } else if (!snapshot.production.categories.some(item => item.code === categoryCode)) {
+      row.differences.push("Crear categoría antes del producto");
+    }
+  }
+  return [...categories, ...products];
+}
+
+const syncLabels: Record<SyncStatus, string> = {
+  NEW: "Nuevo", MODIFIED: "Modificado", SYNCED: "Coincidente",
+  PROD_ONLY: "Solo producción", BLOCKED: "Bloqueado",
+};
+
+function CoreSyncComparison({ snapshot }: { snapshot: SyncSnapshot }) {
+  const rows = compareCoreSyncSnapshot(snapshot);
+  const [filter, setFilter] = useState<SyncStatus | "ALL">("ALL");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const visible = rows.filter(row => (filter === "ALL" || row.status === filter) &&
+    (row.code + " " + row.name).toLowerCase().includes(query.trim().toLowerCase()));
+  const eligible = visible.filter(row => row.status === "NEW");
+  const allSelected = eligible.length > 0 && eligible.every(row => selected.includes(row.key));
+  return (
+    <section className="space-y-3 border-t border-slate-200 pt-4">
+      <h3 className="font-semibold">Cambios comerciales detectados</h3>
+      <p className="text-sm text-slate-600">Comparación por código. No incluye precios, inventario, multimedia ni publicación de productos.</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {(Object.keys(syncLabels) as SyncStatus[]).map(status => (
+          <button key={status} type="button" onClick={() => setFilter(filter === status ? "ALL" : status)}
+            aria-pressed={filter === status} className="rounded border border-slate-200 p-2 text-left">
+            <span className="block text-xs">{syncLabels[status]}</span>
+            <strong className="text-xl">{rows.filter(row => row.status === status).length}</strong>
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <input aria-label="Buscar cambios" placeholder="Buscar código o nombre" value={query}
+          onChange={event => setQuery(event.target.value)} className="rounded border p-2 text-sm"/>
+        <button type="button" onClick={() => { setFilter("ALL"); setQuery(""); }} className="text-sm underline">Mostrar todos</button>
+        <span className="text-sm">{selected.length} seleccionados</span>
+      </div>
+      <div className="max-h-96 overflow-auto rounded border">
+        <table className="w-full text-left text-sm">
+          <thead className="sticky top-0 bg-slate-100"><tr>
+            <th className="p-2"><input type="checkbox" aria-label="Seleccionar nuevos visibles"
+              checked={allSelected} disabled={!eligible.length} onChange={() => {
+                const keys = eligible.map(row => row.key);
+                setSelected(old => allSelected ? old.filter(key => !keys.includes(key)) : [...new Set([...old, ...keys])]);
+              }}/></th>
+            {["Entidad", "Código", "Nombre", "Estado", "Diferencias"].map(label => <th className="p-2" key={label}>{label}</th>)}
+          </tr></thead>
+          <tbody>{visible.map(row => <tr key={row.key} className="border-t">
+            <td className="p-2"><input type="checkbox" aria-label={"Seleccionar " + row.code}
+              disabled={row.status !== "NEW"} checked={selected.includes(row.key)}
+              onChange={event => setSelected(old => event.target.checked ? [...old, row.key] : old.filter(key => key !== row.key))}/></td>
+            <td className="p-2">{row.entity}</td><td className="p-2">{row.code}</td><td className="p-2">{row.name}</td>
+            <td className="p-2">{syncLabels[row.status]}</td><td className="p-2">{row.differences.join(", ") || "—"}</td>
+          </tr>)}</tbody>
+        </table>
+        {!visible.length ? <p className="p-3 text-sm">No hay registros para este filtro.</p> : null}
+      </div>
+      <button type="button" disabled className="rounded bg-slate-200 px-4 py-2 text-sm text-slate-600">Sincronizar selección</button>
+      <p className="text-xs text-slate-500">Transferencia pendiente de certificar. Esta vista no realiza escrituras.</p>
+    </section>
+  );
+}
+
 
 function CoreSyncReadPanel() {
   const [snapshot, setSnapshot] = useState<SyncSnapshot | null>(null);
@@ -112,6 +241,7 @@ function CoreSyncReadPanel() {
           ))}
         </div>
       ) : null}
+      {snapshot ? <CoreSyncComparison snapshot={snapshot} /> : null}
     </div>
   );
 }

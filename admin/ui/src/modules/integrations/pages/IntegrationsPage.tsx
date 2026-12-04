@@ -23,6 +23,9 @@ function CoreSyncReadPanel() {
   const [snapshot, setSnapshot] = useState<SyncSnapshot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
+  const [documentNumber, setDocumentNumber] = useState("");
+  const [password, setPassword] = useState("");
   async function inspect() {
     setBusy(true);
     setSnapshot(null);
@@ -40,9 +43,32 @@ function CoreSyncReadPanel() {
       }
       setSnapshot(syncSnapshotSchema.parse(data));
     } catch (failure) {
+      if (failure instanceof Error && ["CORE_PROD_LOGIN_REQUIRED", "CORE_READ_HTTP_401"].includes(failure.message)) setShowLogin(true);
       setError(failure instanceof Error && /^[A-Z0-9_]+$/.test(failure.message)
         ? failure.message : "CORE_SYNC_READ_FAILED");
     } finally {
+      setBusy(false);
+    }
+  }
+  async function connectProduction() {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/wooly-core-sync/login", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "X-Wooly-Sync": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ documentNumber, password }),
+        signal: AbortSignal.timeout(60000),
+      });
+      const result = z.object({ success: z.boolean(), code: z.string().optional() }).parse(await response.json());
+      if (!response.ok || !result.success) throw new Error(result.code ?? "CORE_PROD_LOGIN_FAILED");
+      setShowLogin(false);
+      await inspect();
+    } catch (failure) {
+      setError(failure instanceof Error && /^[A-Z0-9_]+$/.test(failure.message)
+        ? failure.message : "CORE_PROD_LOGIN_FAILED");
+    } finally {
+      setPassword("");
       setBusy(false);
     }
   }
@@ -56,6 +82,24 @@ function CoreSyncReadPanel() {
         className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
         {busy ? "Consultando…" : "Consultar ambos entornos"}
       </button>
+      {showLogin ? (
+        <form className="space-y-3 rounded-lg border border-slate-200 p-4"
+          onSubmit={event => { event.preventDefault(); void connectProduction(); }}>
+          <h4 className="font-semibold">Conectar CORE PRODUCCIÓN</h4>
+          <p className="text-sm text-slate-600">Usa tu cuenta administrativa existente de producción. La sesión de TEST se conserva.</p>
+          <label className="block text-sm">DNI
+            <input className="block w-full rounded border p-2" required pattern="[0-9]{8}"
+              autoComplete="username" inputMode="numeric" value={documentNumber}
+              onChange={event => setDocumentNumber(event.target.value)} />
+          </label>
+          <label className="block text-sm">Contraseña
+            <input className="block w-full rounded border p-2" required type="password"
+              autoComplete="current-password" value={password}
+              onChange={event => setPassword(event.target.value)} />
+          </label>
+          <button type="submit" disabled={busy} className="rounded-lg bg-cyan-700 px-4 py-2 text-white disabled:opacity-50">Conectar</button>
+        </form>
+      ) : null}
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
       {snapshot ? (
         <div role="status" className="grid gap-3 sm:grid-cols-2">

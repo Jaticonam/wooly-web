@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
-import IntegrationsPage from "./IntegrationsPage";
+import IntegrationsPage, { compareCoreSyncSnapshot } from "./IntegrationsPage";
 
 vi.mock("@/modules/admin/components/AdminShell/AdminShell", () => ({
   default: ({ children }: { children: ReactNode }) => (
@@ -75,5 +75,68 @@ describe("INT-01.5 integrations navigation", () => {
       "Integración no encontrada",
     );
     expect(screen.queryByTestId("sheets-master-panel")).not.toBeInTheDocument();
+  });
+});
+
+describe("WOOLY-SYNC-04 commercial comparison", () => {
+  type Snapshot = Parameters<typeof compareCoreSyncSnapshot>[0];
+  const category = { id: "test-cat", code: "FLOWERS", name: "Flores", slug: "flores", status: "ACTIVE" };
+  const product = {
+    id: "test-product", code: "P-001", name: "Ramo", slug: "ramo",
+    description: null, status: "DRAFT", category: { id: category.id, code: category.code },
+  };
+  const prodCategory = { ...category, id: "prod-cat" };
+  const prodProduct = { ...product, id: "prod-product", status: "PUBLISHED",
+    category: { id: prodCategory.id, code: prodCategory.code } };
+  function snapshot(test: Snapshot["test"], production: Snapshot["production"]): Snapshot {
+    return { success: true, contract: "wooly-core-sync.read.v1", readOnly: true, brand: "wooly", test, production };
+  }
+  it("matches commercial codes despite differing UUIDs and publication states", () => {
+    const rows = compareCoreSyncSnapshot(snapshot(
+      { categories: [category], products: [product] },
+      { categories: [prodCategory], products: [prodProduct] },
+    ));
+    expect(rows.map(row => row.status)).toEqual(["SYNCED", "SYNCED"]);
+  });
+  it("detects missing categories before new products", () => {
+    const rows = compareCoreSyncSnapshot(snapshot(
+      { categories: [category], products: [product] }, { categories: [], products: [] },
+    ));
+    expect(rows.map(row => row.status)).toEqual(["NEW", "NEW"]);
+    expect(rows[1].differences).toContain("Crear categoría antes del producto");
+  });
+  it("detects modified fields without authorizing transfer", () => {
+    const rows = compareCoreSyncSnapshot(snapshot(
+      { categories: [category], products: [product] },
+      { categories: [prodCategory], products: [{ ...prodProduct, name: "Otro" }] },
+    ));
+    expect(rows[1]).toMatchObject({ status: "MODIFIED", differences: ["nombre"] });
+  });
+  it("preserves production-only records including legacy null codes", () => {
+    const rows = compareCoreSyncSnapshot(snapshot(
+      { categories: [], products: [] },
+      { categories: [prodCategory], products: [{ ...prodProduct, code: null }] },
+    ));
+    expect(rows.map(row => row.status)).toEqual(["PROD_ONLY", "PROD_ONLY"]);
+  });
+  it("blocks missing source identity and duplicate codes", () => {
+    const rows = compareCoreSyncSnapshot(snapshot(
+      { categories: [category], products: [product, { ...product, id: "dup" }, { ...product, id: "missing", code: null }] },
+      { categories: [prodCategory], products: [] },
+    ));
+    expect(rows.filter(row => row.entity === "Producto").every(row => row.status === "BLOCKED")).toBe(true);
+  });
+  it("blocks a new product without a valid source category", () => {
+    const rows = compareCoreSyncSnapshot(snapshot(
+      { categories: [], products: [product] }, { categories: [], products: [] },
+    ));
+    expect(rows[0].status).toBe("BLOCKED");
+  });
+  it("blocks conflicting target slugs", () => {
+    const rows = compareCoreSyncSnapshot(snapshot(
+      { categories: [category], products: [product] },
+      { categories: [prodCategory], products: [{ ...prodProduct, code: "OTHER" }] },
+    ));
+    expect(rows.find(row => row.code === "P-001")?.status).toBe("BLOCKED");
   });
 });

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { z } from "zod";
 
-import { createServer, loadEnv } from "vite";
+import { createServer } from "vite";
 import type { Connect, Plugin, ViteDevServer } from "vite";
 
 import { REPO_ROOT } from "./woolyViteShared";
@@ -46,7 +46,6 @@ const syncSession = z.object({
     brand: z.object({ id: z.string().min(1), slug: z.string() }),
   })),
 });
-const syncOptions = z.object({ id: z.string().min(1) });
 const syncCategory = z.object({
   id: z.string().min(1), code: z.string().min(1),
   name: z.string(), slug: z.string(), status: z.string(),
@@ -110,11 +109,28 @@ async function readSyncBrand(
   return { brandId, categories: config.data.categories, products: products.data };
 }
 
-function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
-  // Configuración privada de Node; nunca usar variables VITE_ para secretos.
-  const configuredReadKey = loadEnv(mode, REPO_ROOT, "WOOLY_CORE_SYNC_PROD_READ_KEY").WOOLY_CORE_SYNC_PROD_READ_KEY?.trim();
+const PROD_LOGIN_PATH = "/wooly-core-sync/login";
+const PROD_SESSION_COOKIE = "wooly_core_prod_session";
+const CORE_SESSION_COOKIE = "jung_admin_session";
+
+function syncCookie(header: string | undefined, name: string): string | undefined {
+  const matches = (header ?? "").split(";").map(part => part.trim())
+    .filter(part => part.startsWith(name + "="));
+  if (matches.length !== 1) return undefined;
+  const value = matches[0].slice(name.length + 1);
+  return value && /^[A-Za-z0-9._~%+-]+$/.test(value) ? value : undefined;
+}
+
+const loginInput = z.object({
+  documentNumber: z.string().regex(/^\d{8}$/),
+  password: z.string().min(1).max(512),
+}).strict();
+
+function coreSyncReadMiddleware(): Connect.NextHandleFunction {
   return (req, res, next) => {
-    if ((req.url ?? "").split("?")[0] !== CORE_SYNC_PATH) return next();
+    const url = req.url ?? "";
+    const route = url.split("?")[0];
+    if (route !== CORE_SYNC_PATH && route !== PROD_LOGIN_PATH) return next();
     const send = (status: number, data: unknown) => {
       res.statusCode = status;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -132,25 +148,58 @@ function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
       req.headers["sec-fetch-site"] === "cross-site" ||
       req.headers["x-wooly-sync"] !== "1"
     ) return send(403, { success: false, code: "CORE_SYNC_LOCAL_ONLY" });
-    if (req.method !== "GET" || req.url !== CORE_SYNC_PATH) {
-      return send(405, { success: false, code: "CORE_SYNC_READ_ONLY" });
+    const isLogin = route === PROD_LOGIN_PATH;
+    if (url !== route || req.method !== (isLogin ? "POST" : "GET") ||
+        (isLogin && origin !== "http://" + host)) {
+      return send(405, { success: false, code: "CORE_SYNC_METHOD_NOT_ALLOWED" });
     }
-    const cookie = req.headers.cookie;
-    const prodKey = process.env.WOOLY_CORE_SYNC_PROD_READ_KEY?.trim() || configuredReadKey;
-    if (!cookie) return send(401, { success: false, code: "ADMIN_SESSION_REQUIRED" });
-    if (!prodKey) return send(503, { success: false, code: "CORE_SYNC_PROD_READ_NOT_CONFIGURED" });
+    const testToken = syncCookie(req.headers.cookie, CORE_SESSION_COOKIE);
+    if (!testToken) return send(401, { success: false, code: "ADMIN_SESSION_REQUIRED" });
     void (async () => {
       try {
-        // Cookie local exclusivamente hacia TEST. Clave de producción exclusivamente hacia PROD.
-        const session = await readSyncJson(TEST_CORE, "/admin-auth/me", { Cookie: cookie }, syncSession);
+        const testHeaders = { Cookie: CORE_SESSION_COOKIE + "=" + testToken };
+        const session = await readSyncJson(TEST_CORE, "/admin-auth/me", testHeaders, syncSession);
         const access = session.accesses.find(item => item.brand.slug === "wooly");
         if (!access) throw new CoreSyncReadError(403, "WOOLY_ACCESS_REQUIRED");
-        const prodHeaders = { "x-jung-core-read-key": prodKey };
-        const prodOptions = await readSyncJson(PROD_CORE, "/products/admin-options?brandSlug=wooly",
-          prodHeaders, envelope(syncOptions));
+        if (isLogin) {
+          if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? "")) {
+            throw new CoreSyncReadError(415, "CORE_SYNC_JSON_REQUIRED");
+          }
+          let body = "";
+          for await (const chunk of req) {
+            body += String(chunk);
+            if (Buffer.byteLength(body) > 4096) throw new CoreSyncReadError(413, "CORE_SYNC_LOGIN_TOO_LARGE");
+          }
+          const parsed = loginInput.safeParse(JSON.parse(body));
+          if (!parsed.success) throw new CoreSyncReadError(400, "CORE_SYNC_LOGIN_INVALID");
+          const response = await fetch(PROD_CORE + "/admin-auth/login", {
+            method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+            headers: { Accept: "application/json", "Content-Type": "application/json", Origin: origin! },
+            body: JSON.stringify({ documentType: "DNI", ...parsed.data }),
+          });
+          if (!response.ok) throw new CoreSyncReadError(response.status === 429 ? 429 : 401, "CORE_PROD_LOGIN_REJECTED");
+          const token = syncCookie(response.headers.get("set-cookie") ?? undefined, CORE_SESSION_COOKIE);
+          await response.body?.cancel();
+          if (!token) throw new CoreSyncReadError(502, "CORE_PROD_SESSION_MISSING");
+          const prodSession = await readSyncJson(PROD_CORE, "/admin-auth/me",
+            { Cookie: CORE_SESSION_COOKIE + "=" + token }, syncSession);
+          if (!prodSession.accesses.some(item => item.brand.slug === "wooly")) {
+            throw new CoreSyncReadError(403, "CORE_PROD_WOOLY_ACCESS_REQUIRED");
+          }
+          // Separate HttpOnly cookie: never replace the existing TEST session.
+          res.setHeader("Set-Cookie", PROD_SESSION_COOKIE + "=" + token +
+            "; Path=/wooly-core-sync; HttpOnly; SameSite=Strict; Max-Age=1800");
+          return send(200, { success: true });
+        }
+        const prodToken = syncCookie(req.headers.cookie, PROD_SESSION_COOKIE);
+        if (!prodToken) return send(401, { success: false, code: "CORE_PROD_LOGIN_REQUIRED" });
+        const prodHeaders = { Cookie: CORE_SESSION_COOKIE + "=" + prodToken };
+        const prodSession = await readSyncJson(PROD_CORE, "/admin-auth/me", prodHeaders, syncSession);
+        const prodAccess = prodSession.accesses.find(item => item.brand.slug === "wooly");
+        if (!prodAccess) throw new CoreSyncReadError(403, "CORE_PROD_WOOLY_ACCESS_REQUIRED");
         const [test, production] = await Promise.all([
-          readSyncBrand(TEST_CORE, access.brand.id, { Cookie: cookie }),
-          readSyncBrand(PROD_CORE, prodOptions.data.id, prodHeaders),
+          readSyncBrand(TEST_CORE, access.brand.id, testHeaders),
+          readSyncBrand(PROD_CORE, prodAccess.brand.id, prodHeaders),
         ]);
         send(200, { success: true, contract: "wooly-core-sync.read.v1",
           readOnly: true, brand: "wooly", test, production });
@@ -211,7 +260,7 @@ export function woolyAdminDevMount(): Plugin {
       };
 
       /* Registrado antes de los middlewares internos de Público (incluido su fallback SPA). */
-      server.middlewares.use(coreSyncReadMiddleware(server.config.mode));
+      server.middlewares.use(coreSyncReadMiddleware());
       server.middlewares.use(adminMiddleware);
 
       httpServer.once("close", () => {

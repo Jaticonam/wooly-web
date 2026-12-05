@@ -34,6 +34,7 @@ type SyncStatus = "NEW" | "MODIFIED" | "SYNCED" | "PROD_ONLY" | "BLOCKED";
 type SyncRow = {
   key: string; entity: "Categoría" | "Producto"; code: string;
   name: string; status: SyncStatus; differences: string[];
+  targetCode?: string; candidate?: { code: string; name: string; slug: string };
 };
 type Comparable = { id: string; code: string | null; name: string; slug: string; };
 
@@ -51,14 +52,23 @@ function compareEntities<T extends Comparable>(
   const out: SyncRow[] = [];
   for (const row of source) {
     const existing = targetByCode.get(row.code);
-    const conflicts = !row.code || row.code.trim() !== row.code ||
-      (sc.get(row.code) ?? 0) > 1 || (tc.get(row.code) ?? 0) > 1 ||
-      target.some(other => other.slug === row.slug && other.code !== row.code);
+    const slugMatches = target.filter(other => other.slug === row.slug && other.code !== row.code);
+    const reasons: string[] = [];
+    if (!row.code || row.code.trim() !== row.code) reasons.push("Código de origen ausente o inválido");
+    if ((sc.get(row.code ?? "") ?? 0) > 1) reasons.push("Código duplicado en TEST");
+    if ((tc.get(row.code ?? "") ?? 0) > 1) reasons.push("Código duplicado en PRODUCCIÓN");
+    if (source.filter(other => other.slug === row.slug).length > 1) reasons.push("Slug duplicado en TEST");
+    for (const other of slugMatches) reasons.push("Slug ocupado en PRODUCCIÓN: " + (other.code ?? "Sin código") + " (" + other.name + ")");
+    const candidate = entity === "Categoría" && !existing && reasons.length === 1 &&
+      slugMatches.length === 1 && slugMatches[0].code &&
+      slugMatches[0].name.trim().toLowerCase() === row.name.trim().toLowerCase()
+      ? { code: slugMatches[0].code, name: slugMatches[0].name, slug: slugMatches[0].slug } : undefined;
     const a = fields(row), b = existing ? fields(existing) : {};
     const differences = existing ? Object.keys(a).filter(key => a[key] !== b[key]) : [];
     out.push({ key: entity + ":TEST:" + row.id, entity, code: row.code ?? "Sin código",
-      name: row.name, status: conflicts ? "BLOCKED" : !existing ? "NEW" : differences.length ? "MODIFIED" : "SYNCED",
-      differences: conflicts ? ["Identidad ausente, duplicada o slug en conflicto"] : differences });
+      name: row.name, status: reasons.length ? "BLOCKED" : !existing ? "NEW" : differences.length ? "MODIFIED" : "SYNCED",
+      targetCode: existing?.code ?? candidate?.code ?? undefined, candidate,
+      differences: reasons.length ? reasons : differences });
   }
   for (const row of target) {
     if (row.code && sc.has(row.code)) continue;
@@ -68,9 +78,19 @@ function compareEntities<T extends Comparable>(
   return out;
 }
 
-export function compareCoreSyncSnapshot(snapshot: SyncSnapshot): SyncRow[] {
+export function compareCoreSyncSnapshot(snapshot: SyncSnapshot, approved: Readonly<Record<string, string>> = {}): SyncRow[] {
   const categories = compareEntities("Categoría", snapshot.test.categories, snapshot.production.categories,
     row => ({ nombre: row.name, slug: row.slug, estado: row.status }));
+  for (const row of categories) {
+    if (!row.candidate || approved[row.key] !== row.candidate.code) continue;
+    const target = snapshot.production.categories.find(item => item.code === row.candidate?.code);
+    if (!target || snapshot.production.categories.filter(item => item.code === target.code).length !== 1 ||
+        categories.filter(item => item.candidate?.code === target.code).length !== 1 ||
+        snapshot.test.categories.some(item => item.code === target.code)) continue;
+    row.status = "SYNCED";
+    row.differences = ["Equivalencia aprobada para esta revisión; no modifica CORE"];
+    row.targetCode = target.code;
+  }
   const products = compareEntities("Producto", snapshot.test.products, snapshot.production.products,
     row => ({ nombre: row.name, slug: row.slug, descripción: row.description, categoría: row.category?.code ?? null }));
   for (const row of products) {
@@ -80,7 +100,10 @@ export function compareCoreSyncSnapshot(snapshot: SyncSnapshot): SyncRow[] {
     if (!categoryCode || !snapshot.test.categories.some(item => item.code === categoryCode) ||
         !categories.some(item => item.code === categoryCode && item.status !== "BLOCKED" && item.status !== "PROD_ONLY")) {
       row.status = "BLOCKED";
-      row.differences.push("Categoría de origen no válida");
+      row.differences.push("Dependencia de categoría bloqueada: " + (categoryCode ?? "Sin categoría"));
+    } else if (categories.some(item => item.code === categoryCode && item.status === "SYNCED" && item.candidate && approved[item.key] === item.targetCode)) {
+      const match = categories.find(item => item.code === categoryCode);
+      row.differences.push("Utilizar categoría productiva: " + match?.targetCode);
     } else if (!snapshot.production.categories.some(item => item.code === categoryCode)) {
       row.differences.push("Crear categoría antes del producto");
     }
@@ -94,7 +117,8 @@ const syncLabels: Record<SyncStatus, string> = {
 };
 
 function CoreSyncComparison({ snapshot }: { snapshot: SyncSnapshot }) {
-  const rows = compareCoreSyncSnapshot(snapshot);
+  const [approved, setApproved] = useState<Record<string, string>>({});
+  const rows = compareCoreSyncSnapshot(snapshot, approved);
   const [filter, setFilter] = useState<SyncStatus | "ALL">("ALL");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -129,14 +153,14 @@ function CoreSyncComparison({ snapshot }: { snapshot: SyncSnapshot }) {
                 const keys = eligible.map(row => row.key);
                 setSelected(old => allSelected ? old.filter(key => !keys.includes(key)) : [...new Set([...old, ...keys])]);
               }}/></th>
-            {["Entidad", "Código", "Nombre", "Estado", "Diferencias"].map(label => <th className="p-2" key={label}>{label}</th>)}
+            {["Entidad", "Código TEST / origen", "Código PROD", "Nombre", "Estado", "Diferencias"].map(label => <th className="p-2" key={label}>{label}</th>)}
           </tr></thead>
           <tbody>{visible.map(row => <tr key={row.key} className="border-t">
             <td className="p-2"><input type="checkbox" aria-label={"Seleccionar " + row.code}
               disabled={row.status !== "NEW"} checked={selected.includes(row.key)}
               onChange={event => setSelected(old => event.target.checked ? [...old, row.key] : old.filter(key => key !== row.key))}/></td>
-            <td className="p-2">{row.entity}</td><td className="p-2">{row.code}</td><td className="p-2">{row.name}</td>
-            <td className="p-2">{syncLabels[row.status]}</td><td className="p-2">{row.differences.join(", ") || "—"}</td>
+            <td className="p-2">{row.entity}</td><td className="p-2">{row.status === "PROD_ONLY" ? "—" : row.code}</td><td className="p-2">{row.status === "PROD_ONLY" ? row.code : row.targetCode ?? "—"}</td><td className="p-2">{row.name}</td>
+            <td className="p-2">{row.candidate && row.status === "SYNCED" ? "Equivalencia aprobada" : syncLabels[row.status]}</td><td className="p-2">{row.differences.join(", ") || "—"}{row.candidate ? <button type="button" className="block text-cyan-700 underline mt-1" onClick={() => { setSelected([]); setApproved(old => { const next = { ...old }; if (next[row.key]) delete next[row.key]; else next[row.key] = row.candidate!.code; return next; }); }}>{approved[row.key] ? "Revocar equivalencia" : "Confirmar uso de " + row.candidate.code}</button> : null}</td>
           </tr>)}</tbody>
         </table>
         {!visible.length ? <p className="p-3 text-sm">No hay registros para este filtro.</p> : null}

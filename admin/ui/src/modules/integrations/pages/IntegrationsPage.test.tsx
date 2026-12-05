@@ -132,6 +132,41 @@ describe("WOOLY-SYNC-04 commercial comparison", () => {
     ));
     expect(rows[0].status).toBe("BLOCKED");
   });
+  it("explains category slug conflicts and allows explicit equivalence review", () => {
+    const target = { ...prodCategory, code: "LEGACY_FLORES" };
+    const data = snapshot(
+      { categories: [category], products: [product] },
+      { categories: [target], products: [] },
+    );
+    const before = compareCoreSyncSnapshot(data);
+    expect(before[0]).toMatchObject({ status: "BLOCKED", targetCode: "LEGACY_FLORES",
+      candidate: { code: "LEGACY_FLORES", name: "Flores", slug: "flores" } });
+    expect(before[0].differences[0]).toContain("Slug ocupado en PRODUCCIÓN");
+    expect(before.find(row => row.entity === "Producto")?.status).toBe("BLOCKED");
+    const after = compareCoreSyncSnapshot(data, { [before[0].key]: "LEGACY_FLORES" });
+    expect(after[0].status).toBe("SYNCED");
+    expect(after.find(row => row.entity === "Producto")).toMatchObject({
+      status: "NEW", differences: ["Utilizar categoría productiva: LEGACY_FLORES"],
+    });
+  });
+  it("does not propose an equivalence when the category name differs", () => {
+    const data = snapshot(
+      { categories: [category], products: [product] },
+      { categories: [{ ...prodCategory, code: "OTHER", name: "Cajas" }], products: [] },
+    );
+    const rows = compareCoreSyncSnapshot(data);
+    expect(rows[0].status).toBe("BLOCKED");
+    expect(rows[0].candidate).toBeUndefined();
+    expect(compareCoreSyncSnapshot(data, { [rows[0].key]: "OTHER" })[0].status).toBe("BLOCKED");
+  });
+  it("rejects an approval for a different destination code", () => {
+    const data = snapshot(
+      { categories: [category], products: [product] },
+      { categories: [{ ...prodCategory, code: "LEGACY_FLORES" }], products: [] },
+    );
+    const before = compareCoreSyncSnapshot(data);
+    expect(compareCoreSyncSnapshot(data, { [before[0].key]: "UNRELATED" })[0].status).toBe("BLOCKED");
+  });
   it("blocks conflicting target slugs", () => {
     const rows = compareCoreSyncSnapshot(snapshot(
       { categories: [category], products: [product] },

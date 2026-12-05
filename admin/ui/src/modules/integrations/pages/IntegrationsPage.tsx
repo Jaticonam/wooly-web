@@ -116,16 +116,50 @@ const syncLabels: Record<SyncStatus, string> = {
   PROD_ONLY: "Solo producción", BLOCKED: "Bloqueado",
 };
 
-function CoreSyncComparison({ snapshot }: { snapshot: SyncSnapshot }) {
+function CoreSyncComparison({ snapshot, onRefresh }: { snapshot: SyncSnapshot; onRefresh: () => Promise<void> }) {
   const [approved, setApproved] = useState<Record<string, string>>({});
   const rows = compareCoreSyncSnapshot(snapshot, approved);
   const [filter, setFilter] = useState<SyncStatus | "ALL">("ALL");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const [applying, setApplying] = useState(false);
+  const [applyMessage, setApplyMessage] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [requiresRefresh, setRequiresRefresh] = useState(false);
   const visible = rows.filter(row => (filter === "ALL" || row.status === filter) &&
     (row.code + " " + row.name).toLowerCase().includes(query.trim().toLowerCase()));
   const eligible = visible.filter(row => row.status === "NEW");
   const allSelected = eligible.length > 0 && eligible.every(row => selected.includes(row.key));
+  async function applySelection() {
+    if (applying || requiresRefresh || !confirmed || !selected.length) return;
+    const selection = rows.filter(row => row.status === "NEW" && selected.includes(row.key))
+      .map(row => ({ entity: row.entity === "Categoría" ? "CATEGORY" : "PRODUCT", code: row.code }));
+    if (selection.length !== selected.length) return;
+    setApplying(true); setApplyMessage(""); setConfirmed(false);
+    try {
+      const response = await fetch("/wooly-core-sync/apply", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "X-Wooly-Sync": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmed: true, selection }),
+        signal: AbortSignal.timeout(900000),
+      });
+      const result = z.object({ success: z.boolean(), code: z.string().optional(),
+        completed: z.array(z.string()).optional(), current: z.string().optional() }).parse(await response.json());
+      if (!response.ok || !result.success) {
+        setRequiresRefresh(true);
+        setApplyMessage((result.code ?? "CORE_SYNC_APPLY_FAILED") + " · Verificados: " +
+          (result.completed?.length ?? 0) + (result.current ? " · Revisar: " + result.current : "") +
+          ". Consulta ambos entornos antes de reintentar.");
+        return;
+      }
+      setSelected([]);
+      await onRefresh();
+    } catch {
+      setRequiresRefresh(true);
+      setApplyMessage("Resultado no confirmado. Consulta ambos entornos antes de reintentar.");
+    } finally { setApplying(false); }
+  }
+
   return (
     <section className="space-y-3 border-t border-slate-200 pt-4">
       <h3 className="font-semibold">Cambios comerciales detectados</h3>
@@ -149,7 +183,7 @@ function CoreSyncComparison({ snapshot }: { snapshot: SyncSnapshot }) {
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-slate-100"><tr>
             <th className="p-2"><input type="checkbox" aria-label="Seleccionar nuevos visibles"
-              checked={allSelected} disabled={!eligible.length} onChange={() => {
+              checked={allSelected} disabled={applying || !eligible.length} onChange={() => {
                 const keys = eligible.map(row => row.key);
                 setSelected(old => allSelected ? old.filter(key => !keys.includes(key)) : [...new Set([...old, ...keys])]);
               }}/></th>
@@ -157,16 +191,25 @@ function CoreSyncComparison({ snapshot }: { snapshot: SyncSnapshot }) {
           </tr></thead>
           <tbody>{visible.map(row => <tr key={row.key} className="border-t">
             <td className="p-2"><input type="checkbox" aria-label={"Seleccionar " + row.code}
-              disabled={row.status !== "NEW"} checked={selected.includes(row.key)}
+              disabled={applying || row.status !== "NEW"} checked={selected.includes(row.key)}
               onChange={event => setSelected(old => event.target.checked ? [...old, row.key] : old.filter(key => key !== row.key))}/></td>
             <td className="p-2">{row.entity}</td><td className="p-2">{row.status === "PROD_ONLY" ? "—" : row.code}</td><td className="p-2">{row.status === "PROD_ONLY" ? row.code : row.targetCode ?? "—"}</td><td className="p-2">{row.name}</td>
-            <td className="p-2">{row.candidate && row.status === "SYNCED" ? "Equivalencia aprobada" : syncLabels[row.status]}</td><td className="p-2">{row.differences.join(", ") || "—"}{row.candidate ? <button type="button" className="block text-cyan-700 underline mt-1" onClick={() => { setSelected([]); setApproved(old => { const next = { ...old }; if (next[row.key]) delete next[row.key]; else next[row.key] = row.candidate!.code; return next; }); }}>{approved[row.key] ? "Revocar equivalencia" : "Confirmar uso de " + row.candidate.code}</button> : null}</td>
+            <td className="p-2">{row.candidate && row.status === "SYNCED" ? "Equivalencia aprobada" : syncLabels[row.status]}</td><td className="p-2">{row.differences.join(", ") || "—"}{row.candidate ? <button type="button" className="block text-cyan-700 underline mt-1" disabled={applying} onClick={() => { setSelected([]); setApproved(old => { const next = { ...old }; if (next[row.key]) delete next[row.key]; else next[row.key] = row.candidate!.code; return next; }); }}>{approved[row.key] ? "Revocar equivalencia" : "Confirmar uso de " + row.candidate.code}</button> : null}</td>
           </tr>)}</tbody>
         </table>
         {!visible.length ? <p className="p-3 text-sm">No hay registros para este filtro.</p> : null}
       </div>
-      <button type="button" disabled className="rounded bg-slate-200 px-4 py-2 text-sm text-slate-600">Sincronizar selección</button>
-      <p className="text-xs text-slate-500">Transferencia pendiente de certificar. Esta vista no realiza escrituras.</p>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={confirmed} disabled={applying || requiresRefresh || !selected.length}
+          onChange={event => setConfirmed(event.target.checked)} />
+        Autorizo crear los registros seleccionados en CORE PRODUCCIÓN. Los productos se registrarán como DRAFT.
+      </label>
+      <button type="button" disabled={applying || requiresRefresh || !confirmed || !selected.length}
+        onClick={() => void applySelection()} className="rounded bg-cyan-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+        {applying ? "Sincronizando…" : "Sincronizar selección"}
+      </button>
+      {applyMessage ? <p role="alert" className="text-sm text-red-700">{applyMessage}</p> : null}
+      <p className="text-xs text-slate-500">Selecciona también las categorías nuevas requeridas. No modifica registros existentes, precios, inventario ni multimedia.</p>
     </section>
   );
 }
@@ -229,7 +272,7 @@ function CoreSyncReadPanel() {
     <div className="mt-5 space-y-4 border-t border-slate-200 pt-4">
       <h3 className="font-semibold text-slate-900">CORE TEST → PRODUCCIÓN</h3>
       <p className="text-sm text-slate-600">
-        Consulta de ambos entornos en modo de solo lectura. No modifica registros.
+        Consulta de ambos entornos. Las altas requieren selección y autorización explícita.
       </p>
       <button type="button" disabled={busy} onClick={() => void inspect()}
         className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
@@ -265,7 +308,7 @@ function CoreSyncReadPanel() {
           ))}
         </div>
       ) : null}
-      {snapshot ? <CoreSyncComparison snapshot={snapshot} /> : null}
+      {snapshot ? <CoreSyncComparison snapshot={snapshot} onRefresh={inspect} /> : null}
     </div>
   );
 }

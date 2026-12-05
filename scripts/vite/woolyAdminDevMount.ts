@@ -1,7 +1,7 @@
 import path from "node:path";
 import { z } from "zod";
 
-import { createServer } from "vite";
+import { createServer, loadEnv } from "vite";
 import type { Connect, Plugin, ViteDevServer } from "vite";
 
 import { REPO_ROOT } from "./woolyViteShared";
@@ -43,17 +43,20 @@ const envelope = <T extends z.ZodTypeAny>(data: T) =>
 const syncSession = z.object({
   authenticated: z.literal(true),
   accesses: z.array(z.object({
-    brand: z.object({ id: z.string().min(1), slug: z.string() }),
+    role: z.string(), brand: z.object({ id: z.string().min(1), slug: z.string() }),
   })),
 });
 const syncCategory = z.object({
   id: z.string().min(1), code: z.string().min(1),
   name: z.string(), slug: z.string(), status: z.string(),
+  description: z.string().nullable().optional(), commercialLabel: z.string().nullable().optional(),
+  icon: z.string().nullable().optional(), accentColor: z.string().nullable().optional(), priority: z.number().int().optional(),
 });
 const syncProduct = z.object({
   id: z.string().min(1), code: z.string().nullable(),
   name: z.string(), slug: z.string(), status: z.string(),
   description: z.string().nullable(),
+  barcode: z.string().nullable().optional(), sunatCode: z.string().nullable().optional(), sku: z.string().nullable().optional(),
   category: z.object({ id: z.string(), code: z.string() }).nullable(),
 });
 
@@ -126,11 +129,32 @@ const loginInput = z.object({
   password: z.string().min(1).max(512),
 }).strict();
 
-function coreSyncReadMiddleware(): Connect.NextHandleFunction {
+const APPLY_PATH = "/wooly-core-sync/apply";
+const applyInput = z.object({
+  confirmed: z.literal(true),
+  selection: z.array(z.object({ entity: z.enum(["CATEGORY", "PRODUCT"]), code: z.string().min(1).max(200) }).strict()).min(1).max(250),
+}).strict();
+
+async function createSyncRecord(endpoint: string, headers: Record<string, string>, body: object) {
+  const response = await fetch(PROD_CORE + endpoint, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+    headers: { Accept: "application/json", "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+  // Always verify through the protected catalog, not an automatic retry.
+  await response.body?.cancel();
+  if (!response.ok) throw new CoreSyncReadError(502, "CORE_CREATE_HTTP_" + response.status);
+}
+
+function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
+  let applying = false;
+  const prodWriteKey = process.env.WOOLY_CORE_PROD_WRITE_KEY?.trim() ||
+    loadEnv(mode, REPO_ROOT, "WOOLY_CORE_PROD_WRITE_KEY").WOOLY_CORE_PROD_WRITE_KEY?.trim();
+
   return (req, res, next) => {
     const url = req.url ?? "";
     const route = url.split("?")[0];
-    if (route !== CORE_SYNC_PATH && route !== PROD_LOGIN_PATH) return next();
+    if (![CORE_SYNC_PATH, PROD_LOGIN_PATH, APPLY_PATH].includes(route)) return next();
     const send = (status: number, data: unknown) => {
       res.statusCode = status;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -149,8 +173,9 @@ function coreSyncReadMiddleware(): Connect.NextHandleFunction {
       req.headers["x-wooly-sync"] !== "1"
     ) return send(403, { success: false, code: "CORE_SYNC_LOCAL_ONLY" });
     const isLogin = route === PROD_LOGIN_PATH;
-    if (url !== route || req.method !== (isLogin ? "POST" : "GET") ||
-        (isLogin && origin !== "http://" + host)) {
+    const isApply = route === APPLY_PATH;
+    if (url !== route || req.method !== (isLogin || isApply ? "POST" : "GET") ||
+        ((isLogin || isApply) && origin !== "http://" + host)) {
       return send(405, { success: false, code: "CORE_SYNC_METHOD_NOT_ALLOWED" });
     }
     const testToken = syncCookie(req.headers.cookie, CORE_SESSION_COOKIE);
@@ -201,6 +226,80 @@ function coreSyncReadMiddleware(): Connect.NextHandleFunction {
           readSyncBrand(TEST_CORE, access.brand.id, testHeaders),
           readSyncBrand(PROD_CORE, prodAccess.brand.id, prodHeaders),
         ]);
+        if (isApply) {
+          if (!["OWNER", "ADMIN"].includes(access.role) || !["OWNER", "ADMIN"].includes(prodAccess.role))
+            throw new CoreSyncReadError(403, "CORE_SYNC_WRITE_ROLE_REQUIRED");
+          if (applying) throw new CoreSyncReadError(409, "CORE_SYNC_ALREADY_RUNNING");
+          applying = true;
+          const completed: string[] = [];
+          let current = "";
+          try {
+            if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] ?? ""))
+              throw new CoreSyncReadError(415, "CORE_SYNC_JSON_REQUIRED");
+            let body = "";
+            for await (const chunk of req) {
+              body += String(chunk);
+              if (Buffer.byteLength(body) > 65536) throw new CoreSyncReadError(413, "CORE_SYNC_SELECTION_TOO_LARGE");
+            }
+            const input = applyInput.parse(JSON.parse(body));
+            const keys = input.selection.map(item => item.entity + ":" + item.code);
+            if (new Set(keys).size !== keys.length) throw new CoreSyncReadError(400, "CORE_SYNC_DUPLICATE_SELECTION");
+            const cats = input.selection.filter(item => item.entity === "CATEGORY");
+            const products = input.selection.filter(item => item.entity === "PRODUCT");
+            if (products.length && !prodWriteKey) throw new CoreSyncReadError(503, "CORE_PROD_WRITE_KEY_REQUIRED");
+            const selectedCats = cats.map(item => {
+              const found = test.categories.filter(row => row.code === item.code);
+              if (found.length !== 1 || production.categories.some(row => row.code === item.code || row.slug === found[0].slug))
+                throw new CoreSyncReadError(409, "CORE_SYNC_CATEGORY_CHANGED");
+              return found[0];
+            });
+            const selectedProducts = products.map(item => {
+              const found = test.products.filter(row => row.code === item.code);
+              if (found.length !== 1 || production.products.some(row => row.code === item.code || row.slug === found[0].slug))
+                throw new CoreSyncReadError(409, "CORE_SYNC_PRODUCT_CHANGED");
+              const row = found[0];
+              if (!row.code || !row.category || row.barcode === undefined || row.sunatCode === undefined || row.sku === undefined)
+                throw new CoreSyncReadError(409, "CORE_SYNC_PRODUCT_IDENTITY_INCOMPLETE");
+              const sourceCat = test.categories.find(cat => cat.id === row.category!.id && cat.code === row.category!.code);
+              if (!sourceCat || (!production.categories.some(cat => cat.code === sourceCat.code) &&
+                  !selectedCats.some(cat => cat.code === sourceCat.code)))
+                throw new CoreSyncReadError(409, "CORE_SYNC_SELECT_CATEGORY_FIRST");
+              return row;
+            });
+            const categoryIds = new Map(production.categories.map(row => [row.code, row.id]));
+            for (const row of selectedCats) {
+              current = "CATEGORY:" + row.code;
+              await createSyncRecord("/catalog-commercial/brands/" + encodeURIComponent(prodAccess.brand.id) + "/categories",
+                { ...prodHeaders, Origin: origin! },
+                { code: row.code, name: row.name, slug: row.slug, status: row.status,
+                  description: row.description ?? undefined, commercialLabel: row.commercialLabel,
+                  icon: row.icon, accentColor: row.accentColor, priority: row.priority });
+              const verified = await readSyncBrand(PROD_CORE, prodAccess.brand.id, prodHeaders);
+              const match = verified.categories.find(cat => cat.code === row.code && cat.slug === row.slug && cat.name === row.name);
+              if (!match) throw new CoreSyncReadError(502, "CORE_SYNC_CATEGORY_UNVERIFIED");
+              categoryIds.set(row.code, match.id);
+              completed.push(current);
+            }
+            for (const row of selectedProducts) {
+              current = "PRODUCT:" + row.code;
+              const categoryId = categoryIds.get(row.category!.code);
+              if (!categoryId) throw new CoreSyncReadError(409, "CORE_SYNC_CATEGORY_REQUIRED");
+              await createSyncRecord("/products", { "x-jung-core-write-key": prodWriteKey!, Origin: origin! },
+                { code: row.code, name: row.name, slug: row.slug, description: row.description ?? undefined,
+                  barcode: row.barcode, sunatCode: row.sunatCode, sku: row.sku,
+                  brandId: prodAccess.brand.id, categoryId, status: "DRAFT" });
+              const verified = await readSyncBrand(PROD_CORE, prodAccess.brand.id, prodHeaders);
+              const match = verified.products.find(product => product.code === row.code && product.category?.id === categoryId &&
+                product.slug === row.slug && product.status === "DRAFT");
+              if (!match) throw new CoreSyncReadError(502, "CORE_SYNC_PRODUCT_UNVERIFIED");
+              completed.push(current);
+            }
+            return send(200, { success: true, completed });
+          } catch (error) {
+            const safe = error instanceof CoreSyncReadError ? error : new CoreSyncReadError(502, "CORE_SYNC_APPLY_UNCONFIRMED");
+            return send(safe.status, { success: false, code: safe.code, completed, current });
+          } finally { applying = false; }
+        }
         send(200, { success: true, contract: "wooly-core-sync.read.v1",
           readOnly: true, brand: "wooly", test, production });
       } catch (error) {
@@ -260,7 +359,7 @@ export function woolyAdminDevMount(): Plugin {
       };
 
       /* Registrado antes de los middlewares internos de Público (incluido su fallback SPA). */
-      server.middlewares.use(coreSyncReadMiddleware());
+      server.middlewares.use(coreSyncReadMiddleware(server.config.mode));
       server.middlewares.use(adminMiddleware);
 
       httpServer.once("close", () => {

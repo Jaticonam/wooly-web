@@ -5,4 +5,5 @@ RewriteRule ^jung-core(?:/.*)?$ jung-core/index.php [END,QSA]
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
 RewriteRule ^ - [L]
+RewriteRule ^admin(?:/.*)?$ admin/index.html [L]
 RewriteRule ^ index.html [L]

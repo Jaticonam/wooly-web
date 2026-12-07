@@ -41,7 +41,7 @@ export const woolyApplicationConfig = {
     pdfValidityDays: 7,
   },
   catalog: {
-    source: "google-sheets",
+    source: "jung-core",
   },
   catalogPublication: {
     apiBaseUrl: null,

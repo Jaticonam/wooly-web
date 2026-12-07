@@ -182,13 +182,8 @@ export function resolveCatalogRuntimeSource(
   mode:
     ApplicationRuntimeMode,
 ): CatalogSourceMode {
-  if (
-    mode ===
-      "production" &&
-    requestedSource !==
-      "google-sheets"
-  ) {
-    return "google-sheets";
+  if (mode === "production") {
+    return "jung-core";
   }
 
   return requestedSource;
@@ -268,6 +263,15 @@ export function createCatalogRuntimeComposition(
       "jung-core"
       ? options.jungCoreHttp
       : undefined;
+
+  if (mode === "production") {
+    if (!httpOptions) {
+      throw new CatalogRuntimeDependencyUnavailableError("productionJungCoreHttp");
+    }
+    if (new URL(httpOptions.snapshotUrl).protocol !== "https:") {
+      throw new CatalogRuntimeDependencyUnavailableError("productionJungCoreHttps");
+    }
+  }
 
   let jungCore =
     developmentJungCore;
@@ -356,6 +360,7 @@ export function createCatalogRuntimeComposition(
   }
 
   const fallbackEnabled =
+    mode !== "production" &&
     effectiveSource ===
       "jung-core" &&
     httpOptions

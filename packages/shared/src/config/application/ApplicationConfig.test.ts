@@ -73,15 +73,15 @@ describe("ApplicationConfig", () => {
     expect(
       productionFixture
         .config.catalog.source,
-    ).toBe("google-sheets");
+    ).toBe("jung-core");
 
     expect(
       productionJungCore
         .config.catalog.source,
-    ).toBe("google-sheets");
+    ).toBe("jung-core");
 
     expect(
-      productionJungCore
+      productionFixture
         .issues.map(
           (item) =>
             item.code,
@@ -154,7 +154,15 @@ describe("ApplicationConfig", () => {
 
     expect(
       productionValidation.ok,
-    ).toBe(false);
+    ).toBe(true);
+
+    expect(productionJungCore.issues).toEqual([]);
+    expect(resolveApplicationConfig({}, "production").config.catalog.source).toBe("jung-core");
+    expect(resolveApplicationConfig({ catalogSource: "google-sheets" }, "production").config.catalog.source).toBe("jung-core");
+    expect(validateApplicationConfig({
+      ...woolyApplicationConfig,
+      catalog: { source: "google-sheets" },
+    }, "production").ok).toBe(false);
 
     expect(
       developmentValidation.ok,

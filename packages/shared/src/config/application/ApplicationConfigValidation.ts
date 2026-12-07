@@ -164,10 +164,10 @@ export function validateApplicationConfig(
   const catalogSource =
     config.catalog?.source;
   const catalogSourceAllowed =
-    catalogSource === "google-sheets" ||
+    catalogSource === "jung-core" ||
     (mode !== "production" &&
-      (catalogSource === "contract-fixture" ||
-        catalogSource === "jung-core"));
+      (catalogSource === "google-sheets" ||
+        catalogSource === "contract-fixture"));
   if (!catalogSourceAllowed)
     issue("UNKNOWN_CATALOG_SOURCE", "catalog.source");
   if (errors.length) return { ok: false, errors, warnings: [] };

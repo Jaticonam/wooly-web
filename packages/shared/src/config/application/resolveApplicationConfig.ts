@@ -100,12 +100,13 @@ export function resolveApplicationConfig(
   const issues: ApplicationConfigIssue[] = [];
   const requestedSource = overrides.catalogSource;
   const source =
-    requestedSource === "google-sheets" ||
-    ((requestedSource === "contract-fixture" ||
-      requestedSource === "jung-core") &&
-      mode !== "production")
-      ? requestedSource
-      : woolyApplicationConfig.catalog.source;
+    mode === "production"
+      ? "jung-core"
+      : requestedSource === "google-sheets" ||
+          requestedSource === "contract-fixture" ||
+          requestedSource === "jung-core"
+        ? requestedSource
+        : "google-sheets";
   if (
     requestedSource !== undefined &&
     source !== requestedSource

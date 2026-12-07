@@ -31,7 +31,16 @@ export const catalogRuntimeComposition =
         }
       : config,
     runtimeMode,
-    localPublicCore
+    runtimeMode === "production"
+      ? {
+          jungCoreHttp: {
+            snapshotUrl: "https://www.woolyimports.com/jung-core/public/catalog/snapshots/wooly",
+            allowInsecureHttp: false,
+            fallbackEnabled: false,
+            timeoutMs: 8000,
+          },
+        }
+      : localPublicCore
       ? {
           jungCoreHttp: {
             snapshotUrl:
@@ -43,9 +52,11 @@ export const catalogRuntimeComposition =
         }
       : {},
     {
-      googleSheets: googleSheetsCatalogProvider,
-      contractFixture: developmentContractFixtureCatalogProvider,
-      developmentJungCore: developmentJungCoreCatalogProvider,
+      ...(runtimeMode !== "production" ? {
+        googleSheets: googleSheetsCatalogProvider,
+        contractFixture: developmentContractFixtureCatalogProvider,
+        developmentJungCore: developmentJungCoreCatalogProvider,
+      } : {}),
 
       createHttpJungCoreProvider: options =>
         new JungCoreCatalogProvider({

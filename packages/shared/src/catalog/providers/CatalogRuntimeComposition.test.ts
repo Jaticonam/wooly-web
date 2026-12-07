@@ -82,17 +82,17 @@ describe(
       [
         "google-sheets",
         "production",
-        "google-sheets",
+        "jung-core",
       ],
       [
         "contract-fixture",
         "production",
-        "google-sheets",
+        "jung-core",
       ],
       [
         "jung-core",
         "production",
-        "google-sheets",
+        "jung-core",
       ],
       [
         "contract-fixture",
@@ -123,7 +123,7 @@ describe(
     );
 
     it(
-      "mantiene Google Sheets como defensa obligatoria en produccion",
+      "usa CORE HTTP en produccion sin fallback a Google Sheets",
       () => {
         const googleSheets =
           createProvider(
@@ -177,19 +177,19 @@ describe(
           composition
             .effectiveSource,
         ).toBe(
-          "google-sheets",
+          "jung-core",
         );
 
         expect(
           composition.transport,
         ).toBe(
-          "google-sheets",
+          "jung-core-http",
         );
 
         expect(
           composition.provider,
         ).toBe(
-          googleSheets,
+          httpProvider,
         );
 
         expect(
@@ -201,9 +201,19 @@ describe(
 
         expect(
           createHttp,
-        ).not.toHaveBeenCalled();
+        ).toHaveBeenCalledTimes(1);
       },
     );
+
+    it("bloquea produccion sin HTTP real y con HTTP inseguro", () => {
+      expect(() => createCatalogRuntimeComposition(
+        configWithSource("jung-core"), "production",
+      )).toThrow("productionJungCoreHttp");
+      expect(() => createCatalogRuntimeComposition(
+        configWithSource("jung-core"), "production",
+        { jungCoreHttp: { snapshotUrl: "http://localhost:3000/snapshot", allowInsecureHttp: true } },
+      )).toThrow("productionJungCoreHttps");
+    });
 
     it(
       "usa simulacion en desarrollo sin configuracion HTTP",

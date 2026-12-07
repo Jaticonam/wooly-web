@@ -6,9 +6,20 @@ import { loadBrandAdminConfiguration } from "@/modules/admin-auth/services/Admin
 
 export const PRODUCT_ADMIN_AUTO_REFRESH_MS = 5 * 60 * 1000;
 
-/** Solo se habilita explícitamente en una instancia local de administración. */
-export const PRODUCT_ADMIN_PROTECTED_MODE =
-  import.meta.env.VITE_WOOLY_ADMIN_PROTECTED_PRODUCTS === "true";
+/** Producción usa exclusivamente la lectura autenticada por marca.
+ * El selector anterior queda limitado al desarrollo y las pruebas.
+ */
+export function resolveProtectedProductMode(
+  production: boolean,
+  configured: string | undefined,
+): boolean {
+  return production || configured === "true";
+}
+
+export const PRODUCT_ADMIN_PROTECTED_MODE = resolveProtectedProductMode(
+  import.meta.env.PROD,
+  import.meta.env.VITE_WOOLY_ADMIN_PROTECTED_PRODUCTS,
+);
 
 export function useAdminProducts(brandId?: string) {
   const protectedMode = PRODUCT_ADMIN_PROTECTED_MODE;

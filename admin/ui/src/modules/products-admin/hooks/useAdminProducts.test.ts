@@ -8,7 +8,7 @@ vi.hoisted(() => {
   vi.stubEnv("VITE_WOOLY_ADMIN_PROTECTED_PRODUCTS", "false");
 });
 import { jungCoreAdminProducts } from "../integrations/JungCoreAdminProducts";
-import { useAdminProducts, PRODUCT_ADMIN_AUTO_REFRESH_MS } from "./useAdminProducts";
+import { useAdminProducts, PRODUCT_ADMIN_AUTO_REFRESH_MS, resolveProtectedProductMode } from "./useAdminProducts";
 vi.mock("../integrations/JungCoreAdminProducts", () => ({
   jungCoreAdminProducts: { list: vi.fn(), options: vi.fn() },
 }));
@@ -71,4 +71,13 @@ it("uses CORE sources, reloads both queries in parallel and configures controlle
   expect(done).toBe(true);
   unmount();
   queryClient.clear();
+});
+
+
+it("produccion exige proveedor protegido sin depender de variables locales", () => {
+  expect(resolveProtectedProductMode(true, undefined)).toBe(true);
+  expect(resolveProtectedProductMode(true, "false")).toBe(true);
+  expect(resolveProtectedProductMode(true, "true")).toBe(true);
+  expect(resolveProtectedProductMode(false, undefined)).toBe(false);
+  expect(resolveProtectedProductMode(false, "true")).toBe(true);
 });

@@ -1,7 +1,7 @@
 import { workbookId } from "../../integrations/WorkbookIdentity";
 import { useRef, useState } from "react";
 import { z } from "zod";
-import { jungCoreAdminProducts } from "../../integrations/JungCoreAdminProducts";
+import { resolveCommercialSheetsTarget, requestCommercialSheets, type CommercialSheetsTarget } from "@/modules/admin-auth/services/AdminAuthClient";
 import "./SheetsMasterPanel.css";
 function workbookLink(input: string): string | undefined {
   try {
@@ -76,7 +76,6 @@ export default function SheetsMasterPanel({
   const [input, setInput] = useState(
     () =>
       String(import.meta.env.VITE_JUNG_CORE_SHEETS_WORKBOOK_ID ?? "").trim() ||
-      localStorage.getItem("jung-core-master-workbook") ||
       "",
   );
   const [result, setResult] = useState<z.infer<typeof resultSchema> | null>(
@@ -90,7 +89,7 @@ export default function SheetsMasterPanel({
   const [exportResult, setExportResult] = useState<z.infer<typeof exportSchema> | null>(null);
   const [exportConfirmed, setExportConfirmed] = useState(false);
   const [exportReceipt, setExportReceipt] = useState(false);
-  const exportTarget = useRef<{ brandId: string; workbook: string } | null>(null);
+  const exportTarget = useRef<CommercialSheetsTarget | null>(null);
   const exportAvailable = Boolean(exportResult && !exportReceipt &&
     exportResult.applyAvailable === true &&
     exportResult.summary.created + exportResult.summary.updated > 0);
@@ -102,7 +101,7 @@ export default function SheetsMasterPanel({
     exportTarget.current = null;
   }
 
-  const previewTarget = useRef<{ brandId: string; workbook: string } | null>(null);
+  const previewTarget = useRef<CommercialSheetsTarget | null>(null);
   const safePreview = Boolean(
     result && !receipt &&
     result.mode === "COMMERCIAL_TRANSFER" &&
@@ -137,25 +136,19 @@ export default function SheetsMasterPanel({
     previewTarget.current = null;
     try {
       const id = workbookId(input);
-      let target: { brandId: string; workbook: string };
+      let target: CommercialSheetsTarget;
       if (action === "preview") {
-        const brand = await jungCoreAdminProducts.options();
-        target = { brandId: brand.id, workbook: id };
+        target = await resolveCommercialSheetsTarget(id);
       } else {
         if (!previousTarget || previousTarget.workbook !== id || !reserved) {
           throw new Error("El documento cambió. Revisa nuevamente antes de importar.");
         }
         target = previousTarget;
       }
-      const base =
-        "/catalog-bulk/brands/" + encodeURIComponent(target.brandId) +
-        "/google-sheets/" + encodeURIComponent(target.workbook) +
-        "/temporary-master/commercial-transfer/";
-      localStorage.setItem("jung-core-master-workbook", id);
-      const data = resultSchema.parse(await jungCoreAdminProducts.request(
-        base + action,
-        action === "apply" ? { sheetName: "*", changeSetId: reserved } : { sheetName: "*" },
+      const data = resultSchema.parse(await requestCommercialSheets(target,
+        action === "apply" ? { kind: "transfer-apply", changeSetId: reserved! } : { kind: "transfer-preview" },
       ));
+      localStorage.setItem("jung-core-master-workbook", id);
       if (action === "preview") {
         previewTarget.current = target;
         setResult(data);
@@ -194,18 +187,15 @@ export default function SheetsMasterPanel({
     clearExport();
     try {
       const id = workbookId(input);
-      let target: { brandId: string; workbook: string };
+      let target: CommercialSheetsTarget;
       if (action === "preview") {
-        const brand = await jungCoreAdminProducts.options();
-        target = { brandId: brand.id, workbook: id };
+        target = await resolveCommercialSheetsTarget(id);
       } else {
         if (!previous || previous.workbook !== id || !fingerprint) throw new Error("Revisa nuevamente el documento.");
         target = previous;
       }
-      const endpoint = "/catalog-bulk/brands/" + encodeURIComponent(target.brandId) +
-        "/google-sheets/" + encodeURIComponent(target.workbook) + "/temporary-master/commercial-export/" + action;
-      const data = exportSchema.parse(await jungCoreAdminProducts.request(endpoint,
-        action === "apply" ? { fingerprint } : {}));
+      const data = exportSchema.parse(await requestCommercialSheets(target,
+        action === "apply" ? { kind: "export-apply", fingerprint: fingerprint! } : { kind: "export-preview" }));
       if (action === "preview") {
         if (typeof data.applyAvailable !== "boolean" || data.verified !== undefined)
           throw new Error("Respuesta de revisión de exportación inválida.");
@@ -245,7 +235,7 @@ export default function SheetsMasterPanel({
       </p>
       <p>
         Campos mínimos: Código, Nombre y Precio 1u.
-        Esta transferencia no escribe en Google Sheets ni publica productos.
+        Esta transferencia no escribe en Google Sheets ni publica productos. El documento debe coincidir con el Catálogo Maestro oficial configurado; no se admite una copia TEST.
       </p>      {workbookLink(input) ? (
         <p>
           <a href={workbookLink(input)} target="_blank" rel="noreferrer">

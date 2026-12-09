@@ -210,6 +210,7 @@ async function requestJson<T>(
   method: AdminHttpMethod,
 
   body?: unknown,
+  commercialSheets = false,
 ): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -224,10 +225,10 @@ async function requestJson<T>(
   const url = resolveAdminCoreUrl(path);
   const read = method === "GET";
   // La lectura administrativa nunca sale del proxy del mismo origen.
-  if (read && url !== `/jung-core${path}`) {
+  if ((read || commercialSheets) && url !== `/jung-core${path}`) {
     throw new AdminAuthHttpError(403, "WOOLY_ADMIN_PROXY_REQUIRED");
   }
-  const controller = read ? new AbortController() : undefined;
+  const controller = read || commercialSheets ? new AbortController() : undefined;
   const timer = controller ? setTimeout(() => controller.abort(), 10_000) : undefined;
   try {
   const response = await fetch(url, {
@@ -268,7 +269,7 @@ async function requestJson<T>(
   return (await response.json()) as T;
   } catch (error) {
     if (controller?.signal.aborted) {
-      throw new AdminAuthHttpError(408, "WOOLY_ADMIN_READ_TIMEOUT");
+      throw new AdminAuthHttpError(408, commercialSheets ? "WOOLY_SHEETS_TIMEOUT_RESULT_UNKNOWN" : "WOOLY_ADMIN_READ_TIMEOUT");
     }
     throw error;
   } finally {
@@ -709,4 +710,78 @@ export function updateAdminProductInventoryBalance(
     "PUT",
     input,
   );
+}
+/** Sólo el Catálogo Maestro original configurado y la sesión humana TEST.
+ * El guard de CORE conserva la autoridad sobre binding, origen y permisos.
+ */
+export interface CommercialSheetsTarget {
+  readonly brandId: string;
+  readonly workbook: string;
+  readonly userId: string;
+  readonly expiresAt: string;
+  readonly role: string;
+}
+
+function officialSheetsWorkbook(): string {
+  const value = String(import.meta.env.VITE_JUNG_CORE_SHEETS_WORKBOOK_ID ?? "").trim();
+  const url = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/[^?#]*)?(?:[?#].*)?$/.exec(value);
+  const id = url?.[1] ?? value;
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) {
+    throw new AdminAuthHttpError(403, "WOOLY_OFFICIAL_WORKBOOK_REQUIRED");
+  }
+  return id;
+}
+
+export async function resolveCommercialSheetsTarget(workbook: string): Promise<CommercialSheetsTarget> {
+  if (location.origin !== "http://localhost:8000" ||
+      resolveAdminCoreUrl("/admin-auth/me") !== "/jung-core/admin-auth/me") {
+    throw new AdminAuthHttpError(403, "WOOLY_SHEETS_TEST_PROXY_REQUIRED");
+  }
+  if (workbook !== officialSheetsWorkbook()) {
+    throw new AdminAuthHttpError(403, "WOOLY_OFFICIAL_WORKBOOK_MISMATCH");
+  }
+  const session = await loadAdminSession();
+  const accesses = session.accesses.filter(access => access.brand.slug === "wooly");
+  const access = accesses[0];
+  if (session.authenticated !== true || accesses.length !== 1 ||
+      access.brand.id !== "9c9db775-ad35-4f39-959c-d9c5ce9a123a" ||
+      !["OWNER", "ADMIN"].includes(access.role) ||
+      !session.user.id || !(Date.parse(session.session.expiresAt) > Date.now())) {
+    throw new AdminAuthHttpError(403, "WOOLY_SHEETS_SESSION_NOT_AUTHORIZED");
+  }
+  return { brandId: access.brand.id, workbook, userId: session.user.id,
+    expiresAt: session.session.expiresAt, role: access.role };
+}
+
+export type CommercialSheetsCommand =
+  | { kind: "transfer-preview" }
+  | { kind: "transfer-apply"; changeSetId: string }
+  | { kind: "export-preview" }
+  | { kind: "export-apply"; fingerprint: string };
+
+export async function requestCommercialSheets(
+  target: CommercialSheetsTarget, command: CommercialSheetsCommand,
+): Promise<unknown> {
+  const current = await resolveCommercialSheetsTarget(target.workbook);
+  if (current.brandId !== target.brandId || current.userId !== target.userId ||
+      current.expiresAt !== target.expiresAt || current.role !== target.role) {
+    throw new AdminAuthHttpError(403, "WOOLY_SHEETS_CONTEXT_CHANGED");
+  }
+  const base = "/catalog-bulk/brands/" + encodeURIComponent(current.brandId) +
+    "/google-sheets/" + encodeURIComponent(current.workbook) + "/temporary-master/";
+  switch (command.kind) {
+    case "transfer-preview":
+      return requestJson(base + "commercial-transfer/preview", "POST", { sheetName: "*" }, true);
+    case "transfer-apply":
+      if (!command.changeSetId.trim()) throw new Error("WOOLY_CHANGESET_REQUIRED");
+      return requestJson(base + "commercial-transfer/apply", "POST",
+        { sheetName: "*", changeSetId: command.changeSetId }, true);
+    case "export-preview":
+      return requestJson(base + "commercial-export/preview", "POST", {}, true);
+    case "export-apply":
+      if (!command.fingerprint.trim()) throw new Error("WOOLY_FINGERPRINT_REQUIRED");
+      return requestJson(base + "commercial-export/apply", "POST", { fingerprint: command.fingerprint }, true);
+    default:
+      throw new Error("WOOLY_SHEETS_COMMAND_INVALID");
+  }
 }

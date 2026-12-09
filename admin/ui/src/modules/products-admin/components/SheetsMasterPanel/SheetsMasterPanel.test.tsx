@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { jungCoreAdminProducts } from "../../integrations/JungCoreAdminProducts";
+import { resolveCommercialSheetsTarget, requestCommercialSheets } from "@/modules/admin-auth/services/AdminAuthClient";
 import SheetsMasterPanel from "./SheetsMasterPanel";
 import { workbookId } from "../../integrations/WorkbookIdentity";
-vi.mock("../../integrations/JungCoreAdminProducts", () => ({
-  jungCoreAdminProducts: { options: vi.fn(), request: vi.fn() },
+vi.mock("@/modules/admin-auth/services/AdminAuthClient", () => ({
+  resolveCommercialSheetsTarget: vi.fn(), requestCommercialSheets: vi.fn(),
 }));
 const preview = {
   changeSetId: "receipt",
@@ -23,14 +23,10 @@ describe("Sheets master explicit CORE sync", () => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     localStorage.clear();
-    vi.mocked(jungCoreAdminProducts.options).mockResolvedValue({
-      id: "brand",
-      name: "Wooly",
-      categories: [],
-    });
+    vi.mocked(resolveCommercialSheetsTarget).mockResolvedValue({ brandId: "brand", workbook: "spreadsheet-fixture", userId: "u", expiresAt: "2099-01-01T00:00:00Z", role: "ADMIN" });
   });
   it("previews, applies the reserved change set and refreshes admin results", async () => {
-    vi.mocked(jungCoreAdminProducts.request)
+    vi.mocked(requestCommercialSheets)
       .mockResolvedValueOnce(preview)
       .mockResolvedValueOnce({ ...preview, mode: "WOOLY_INCREMENTAL_SYNC", metadataAcknowledged: false, summary: { ...preview.summary, deleted: 0 } });
     const reload = vi.fn();
@@ -40,23 +36,23 @@ describe("Sheets master explicit CORE sync", () => {
     });
     fireEvent.click(screen.getByText("Revisar cambios"));
     await screen.findByText("Confirmar importación");
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledWith(
-      "/catalog-bulk/brands/brand/google-sheets/spreadsheet-fixture/temporary-master/commercial-transfer/preview",
-      { sheetName: "*" },
+    expect(requestCommercialSheets).toHaveBeenCalledWith(
+      expect.objectContaining({ brandId: "brand", workbook: "spreadsheet-fixture" }),
+      { kind: "transfer-preview" },
     );
     expect(reload).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByText("Confirmar importación"));
     await waitFor(() => expect(reload).toHaveBeenCalledOnce());
-    expect(jungCoreAdminProducts.request).toHaveBeenLastCalledWith(
-      "/catalog-bulk/brands/brand/google-sheets/spreadsheet-fixture/temporary-master/commercial-transfer/apply",
-      { sheetName: "*", changeSetId: "receipt" },
+    expect(requestCommercialSheets).toHaveBeenLastCalledWith(
+      expect.objectContaining({ brandId: "brand", workbook: "spreadsheet-fixture" }),
+      { kind: "transfer-apply", changeSetId: "receipt" },
     );
     expect(screen.getByRole("status")).toHaveTextContent("Creados: 1");
     expect(screen.getByText(/Precio inválido/)).toBeInTheDocument();
   });
   it("shows destructive absence deletions in Preview before Apply", async () => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce({
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce({
       ...preview,
       mode: "WOOLY_FULL_SNAPSHOT",
       destructive: true,
@@ -76,7 +72,7 @@ describe("Sheets master explicit CORE sync", () => {
       "Eliminaciones: 10",
     );
     expect(screen.getByText("OLD-CODE — Absent product")).toBeInTheDocument();
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(1);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(1);
   });
   it("uses the configured official workbook ahead of an older browser selection", () => {
     vi.stubEnv(

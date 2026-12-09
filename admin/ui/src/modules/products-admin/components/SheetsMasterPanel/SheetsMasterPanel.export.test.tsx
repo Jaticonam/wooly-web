@@ -1,10 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { jungCoreAdminProducts } from "../../integrations/JungCoreAdminProducts";
+import { resolveCommercialSheetsTarget, requestCommercialSheets } from "@/modules/admin-auth/services/AdminAuthClient";
 import SheetsMasterPanel from "./SheetsMasterPanel";
 
-vi.mock("../../integrations/JungCoreAdminProducts", () => ({
-  jungCoreAdminProducts: { options: vi.fn(), request: vi.fn() },
+vi.mock("@/modules/admin-auth/services/AdminAuthClient", () => ({
+  resolveCommercialSheetsTarget: vi.fn(), requestCommercialSheets: vi.fn(),
 }));
 const preview = {
   mode: "COMMERCIAL_EXPORT", fingerprint: "plan", destructive: false,
@@ -20,10 +20,10 @@ function openPanel() {
 describe("FLOW-02B exportación desde CORE", () => {
   beforeEach(() => {
     vi.clearAllMocks(); vi.unstubAllEnvs(); localStorage.clear();
-    vi.mocked(jungCoreAdminProducts.options).mockResolvedValue({ id: "brand", name: "Wooly", categories: [] });
+    vi.mocked(resolveCommercialSheetsTarget).mockResolvedValue({ brandId: "brand", workbook: "spreadsheet-fixture", userId: "u", expiresAt: "2099-01-01T00:00:00Z", role: "ADMIN" });
   });
   it("revisa y confirma la exportación sobre el mismo documento", async () => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce(preview)
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce(preview)
       .mockResolvedValueOnce({ ...preview, verified: true, receiptId: "receipt" });
     openPanel();
     fireEvent.click(screen.getByText("Revisar exportación"));
@@ -33,31 +33,31 @@ describe("FLOW-02B exportación desde CORE", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(apply);
     await screen.findByText(/Exportación verificada/);
-    expect(jungCoreAdminProducts.request).toHaveBeenNthCalledWith(1,
-      "/catalog-bulk/brands/brand/google-sheets/spreadsheet-fixture/temporary-master/commercial-export/preview", {});
-    expect(jungCoreAdminProducts.request).toHaveBeenNthCalledWith(2,
-      "/catalog-bulk/brands/brand/google-sheets/spreadsheet-fixture/temporary-master/commercial-export/apply", { fingerprint: "plan" });
+    expect(requestCommercialSheets).toHaveBeenNthCalledWith(1,
+      expect.objectContaining({ brandId: "brand", workbook: "spreadsheet-fixture" }), { kind: "export-preview" });
+    expect(requestCommercialSheets).toHaveBeenNthCalledWith(2,
+      expect.objectContaining({ brandId: "brand", workbook: "spreadsheet-fixture" }), { kind: "export-apply", fingerprint: "plan" });
   });
   it("invalida la revisión al cambiar de documento", async () => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce(preview);
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce(preview);
     openPanel();
     fireEvent.click(screen.getByText("Revisar exportación"));
     await screen.findByText("Confirmar exportación");
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.change(screen.getByLabelText("Workbook operativo"), { target: { value: "another-workbook-fixture" } });
     expect(screen.queryByText("Confirmar exportación")).not.toBeInTheDocument();
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(1);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(1);
   });
   it("bloquea respuesta destructiva", async () => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce({ ...preview, destructive: true });
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce({ ...preview, destructive: true });
     openPanel();
     fireEvent.click(screen.getByText("Revisar exportación"));
     await screen.findByRole("alert");
     expect(screen.queryByText("Confirmar exportación")).not.toBeInTheDocument();
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(1);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(1);
   });
   it("no permite aplicar si no hay cambios", async () => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce({ ...preview, applyAvailable: false,
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce({ ...preview, applyAvailable: false,
       summary: { ...preview.summary, updated: 0, unchanged: 194 }, rows: [] });
     openPanel();
     fireEvent.click(screen.getByText("Revisar exportación"));

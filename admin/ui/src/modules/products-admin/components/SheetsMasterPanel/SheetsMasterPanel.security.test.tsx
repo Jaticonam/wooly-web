@@ -1,14 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { jungCoreAdminProducts } from "../../integrations/JungCoreAdminProducts";
+import { resolveCommercialSheetsTarget, requestCommercialSheets } from "@/modules/admin-auth/services/AdminAuthClient";
 import SheetsMasterPanel from "./SheetsMasterPanel";
 
-vi.mock("../../integrations/JungCoreAdminProducts", () => ({
-  jungCoreAdminProducts: {
-    options: vi.fn(),
-    request: vi.fn(),
-  },
+vi.mock("@/modules/admin-auth/services/AdminAuthClient", () => ({
+  resolveCommercialSheetsTarget: vi.fn(), requestCommercialSheets: vi.fn(),
 }));
 
 const safePreview = {
@@ -50,15 +47,11 @@ describe("INT-01.5 Sheets safety", () => {
     vi.unstubAllEnvs();
     localStorage.clear();
 
-    vi.mocked(jungCoreAdminProducts.options).mockResolvedValue({
-      id: "brand",
-      name: "Wooly",
-      categories: [],
-    });
+    vi.mocked(resolveCommercialSheetsTarget).mockResolvedValue({ brandId: "brand", workbook: "spreadsheet-fixture", userId: "u", expiresAt: "2099-01-01T00:00:00Z", role: "ADMIN" });
   });
 
   it("blocks an incomplete CORE response", async () => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce({
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce({
       ...safePreview,
       mode: undefined,
       destructive: undefined,
@@ -69,11 +62,11 @@ describe("INT-01.5 Sheets safety", () => {
     await review();
 
     expect(screen.getByText("Confirmar importación")).toBeDisabled();
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(1);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(1);
   });
 
   it("blocks the historical destructive contract", async () => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce({
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce({
       ...safePreview,
       mode: "WOOLY_FULL_SNAPSHOT",
       destructive: true,
@@ -87,11 +80,11 @@ describe("INT-01.5 Sheets safety", () => {
     await review();
 
     expect(screen.getByText("Confirmar importación")).toBeDisabled();
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(1);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(1);
   });
 
   it("blocks apply while preparation remains pending", async () => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce({
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce({
       ...safePreview,
       requiresPreparation: true,
     });
@@ -102,7 +95,7 @@ describe("INT-01.5 Sheets safety", () => {
     await screen.findByText("Confirmar importación");
     expect(screen.getByText("Confirmar importación")).toBeDisabled();
     expect(screen.queryByText("Preparar edición comercial temporal")).not.toBeInTheDocument();
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(1);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -110,15 +103,15 @@ describe("INT-01.5 Sheets safety", () => {
     { sourceMetadataIgnored: false }, { applyAvailable: false },
     { fingerprint: undefined }, { mode: "WOOLY_INCREMENTAL_SYNC" },
   ])("blocks incompatible or empty preview (%j)", async (override) => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce({ ...safePreview, ...override });
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce({ ...safePreview, ...override });
     openPanel();
     await review();
     expect(screen.getByText("Confirmar importación")).toBeDisabled();
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(1);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(1);
   });
 
   it("invalidates a confirmed preview when the workbook changes", async () => {
-    vi.mocked(jungCoreAdminProducts.request).mockResolvedValueOnce(safePreview);
+    vi.mocked(requestCommercialSheets).mockResolvedValueOnce(safePreview);
 
     openPanel();
     await review();
@@ -131,11 +124,11 @@ describe("INT-01.5 Sheets safety", () => {
     });
 
     expect(screen.queryByText("Confirmar importación")).not.toBeInTheDocument();
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(1);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(1);
   });
 
   it("requires a new confirmation after another preview", async () => {
-    vi.mocked(jungCoreAdminProducts.request)
+    vi.mocked(requestCommercialSheets)
       .mockResolvedValueOnce(safePreview)
       .mockResolvedValueOnce({
         ...safePreview,
@@ -154,13 +147,13 @@ describe("INT-01.5 Sheets safety", () => {
       expect(screen.getByText("Confirmar importación")).toBeDisabled();
     });
 
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(2);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(2);
   });
 
   it("prevents duplicate apply requests", async () => {
     let resolveApply!: (result: typeof safePreview) => void;
 
-    vi.mocked(jungCoreAdminProducts.request)
+    vi.mocked(requestCommercialSheets)
       .mockResolvedValueOnce(safePreview)
       .mockImplementationOnce(
         () =>
@@ -179,7 +172,7 @@ describe("INT-01.5 Sheets safety", () => {
     fireEvent.click(confirm);
 
     await waitFor(() => {
-      expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(2);
+      expect(requestCommercialSheets).toHaveBeenCalledTimes(2);
     });
 
     resolveApply({ ...safePreview, mode: "WOOLY_INCREMENTAL_SYNC", metadataAcknowledged: false } as typeof safePreview);
@@ -188,6 +181,6 @@ describe("INT-01.5 Sheets safety", () => {
       expect(screen.getByText("Importación completada")).toBeDisabled();
     });
 
-    expect(jungCoreAdminProducts.request).toHaveBeenCalledTimes(2);
+    expect(requestCommercialSheets).toHaveBeenCalledTimes(2);
   });
 });

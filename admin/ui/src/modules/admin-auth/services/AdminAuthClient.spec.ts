@@ -290,3 +290,54 @@ describe("Consolidated commercial read", () => {
     await assertion;
   });
 });
+
+describe("Commercial Sheets authenticated commands", () => {
+  const brandId = "9c9db775-ad35-4f39-959c-d9c5ce9a123a";
+  const workbook = "official-workbook-fixture";
+  const session = { authenticated: true, user: { id: "user", displayName: "Test" },
+    accesses: [{ role: "ADMIN", brand: { id: brandId, slug: "wooly" } }],
+    session: { expiresAt: "2099-01-01T00:00:00Z" } };
+  const target = { brandId, workbook, userId: "user", expiresAt: session.session.expiresAt, role: "ADMIN" };
+  function mockSession(value: unknown = session) {
+    vi.stubGlobal("location", new URL("http://localhost:8000/admin/"));
+    vi.stubEnv("VITE_JUNG_CORE_SHEETS_WORKBOOK_ID", workbook);
+    const mock = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => value })
+      .mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal("fetch", mock);
+    return mock;
+  }
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+  it.each([
+    [{ kind: "transfer-preview" }, "commercial-transfer/preview", { sheetName: "*" }],
+    [{ kind: "transfer-apply", changeSetId: "reserved" }, "commercial-transfer/apply", { sheetName: "*", changeSetId: "reserved" }],
+    [{ kind: "export-preview" }, "commercial-export/preview", {}],
+    [{ kind: "export-apply", fingerprint: "plan" }, "commercial-export/apply", { fingerprint: "plan" }],
+  ] as const)("uses only the exact authenticated command %j", async (command, suffix, body) => {
+    const mock = mockSession();
+    await attributeClient.requestCommercialSheets(target, command);
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(mock).toHaveBeenLastCalledWith(
+      `/jung-core/catalog-bulk/brands/${brandId}/google-sheets/${workbook}/temporary-master/${suffix}`,
+      expect.objectContaining({ method: "POST", credentials: "include", cache: "no-store",
+        redirect: "error", headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(body) }));
+  });
+  it("blocks a different workbook before any fetch", async () => {
+    const mock = mockSession();
+    await expect(attributeClient.requestCommercialSheets({ ...target, workbook: "different-workbook" }, { kind: "export-preview" }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(mock).not.toHaveBeenCalled();
+  });
+  it("blocks a changed user before POST", async () => {
+    const mock = mockSession({ ...session, user: { id: "other" } });
+    await expect(attributeClient.requestCommercialSheets(target, { kind: "transfer-apply", changeSetId: "reserved" }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(mock).toHaveBeenCalledTimes(1);
+  });
+  it("blocks a reader before POST", async () => {
+    const mock = mockSession({ ...session, accesses: [{ ...session.accesses[0], role: "READER" }] });
+    await expect(attributeClient.requestCommercialSheets(target, { kind: "export-preview" }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(mock).toHaveBeenCalledTimes(1);
+  });
+});

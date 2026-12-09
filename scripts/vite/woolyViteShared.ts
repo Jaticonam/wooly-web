@@ -87,7 +87,9 @@ export function jungCoreDevProxy(mode: string): Record<string, ProxyOptions> {
         const adminRead = request.method === "GET" &&
           /^\/jung-core\/catalog-commercial(?:\/|$)/.test(pathname);
         // No fallback a :3000 ni a producción para la sesión o lectura administrativa.
-        if ((adminAuth || adminRead) && jungCoreDevTarget !== "http://127.0.0.1:3100") {
+        const commercialSheets = /^\/jung-core\/catalog-bulk\/brands\/[^/]+\/google-sheets\/[^/]+\/temporary-master\/commercial-(transfer|export)\/(preview|apply)$/.test(pathname);
+        if (commercialSheets && (request.method !== "POST" || request.headers.origin !== "http://localhost:8000" || request.headers["x-jung-core-read-key"] !== undefined || request.headers["x-jung-core-write-key"] !== undefined || request.headers["x-jung-core-commercial-key"] !== undefined)) return false;
+        if ((adminAuth || adminRead || commercialSheets) && jungCoreDevTarget !== "http://127.0.0.1:3100") {
           return false;
         }
       },

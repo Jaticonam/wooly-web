@@ -1,0 +1,140 @@
+name: Wooly Engineering Validation V1
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: SHA completo de main autorizado
+        required: true
+        type: string
+      candidate_sha:
+        description: SHA completo del candidato (igual a base para baseline)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wooly-engineering-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE_SHA: ${{ inputs.base_sha }}
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      WORKFLOW_SHA: ${{ github.workflow_sha }}
+      DISPATCH_SHA: ${{ github.sha }}
+    steps:
+      - name: Validate dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$BASE_SHA" = "$DISPATCH_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+
+      - name: Checkout exact candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+          lfs: false
+
+      - name: Verify provenance and closed file scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          if [ "$CANDIDATE_SHA" != "$BASE_SHA" ]; then
+            test "$(git show -s --format=%P HEAD)" = "$BASE_SHA"
+          fi
+          git diff --check "$BASE_SHA" HEAD
+          python3 - <<'PY'
+          import os, subprocess
+          base = os.environ['BASE_SHA']
+          allowed = {
+              'admin/ui/src/modules/admin-auth/services/AdminAuthClient.ts',
+              'admin/ui/src/modules/admin-auth/services/AdminAuthClient.spec.ts',
+              'admin/ui/src/modules/products-admin/integrations/JungCoreProtectedProducts.ts',
+              'admin/ui/src/modules/products-admin/hooks/useAdminProducts.ts',
+              'admin/ui/src/modules/products-admin/hooks/useAdminProducts.test.ts',
+              'scripts/vite/woolyViteShared.ts',
+              'admin/ui/src/modules/admin-auth/services/AdminCoreProxy.spec.ts',
+          }
+          raw = subprocess.check_output(['git','diff','--no-renames','--name-status','-z',base,'HEAD']).split(b'\0')
+          if raw[-1] != b'':
+              raise SystemExit('INVALID_DIFF')
+          raw.pop()
+          if len(raw) % 2:
+              raise SystemExit('INVALID_DIFF')
+          for status, name in zip(raw[::2], raw[1::2]):
+              path = name.decode('utf-8', errors='strict')
+              if status not in (b'A', b'M') or path not in allowed:
+                  raise SystemExit('FILE_SCOPE_BLOCKED')
+              entry = subprocess.check_output(['git','ls-tree','HEAD','--',path])
+              if not entry.startswith(b'100644 blob '):
+                  raise SystemExit('FILE_MODE_BLOCKED')
+          print('FILE_ALLOWLIST=PASS')
+          PY
+          echo "BASE_SHA=$BASE_SHA"
+          echo "CANDIDATE_SHA=$CANDIDATE_SHA"
+          echo "TREE_SHA=$(git rev-parse HEAD^{tree})"
+          echo "WORKFLOW_SHA=$WORKFLOW_SHA"
+          echo "PROVENANCE=PASS"
+
+      - name: Prepare isolated workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/wooly-engineering.XXXXXXXX")"
+          git archive HEAD | tar -xf - -C "$work"
+          test ! -e "$work/.git"
+          docker pull node:22-bookworm
+          image="$(docker image inspect node:22-bookworm --format '{{.Id}}')"
+          [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "LAB_WORK=$work" >> "$GITHUB_ENV"
+          echo "LAB_IMAGE=$image" >> "$GITHUB_ENV"
+          echo "NODE_IMAGE=$image"
+
+      - name: Install locked dependencies without lifecycle scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
+            --user "$(id -u):$(id -g)" --mount "type=bind,src=$LAB_WORK,dst=/work" \
+            --workdir /work --env HOME=/tmp --env CI=true \
+            "$LAB_IMAGE" npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Offline regression and build
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --cap-drop=ALL --security-opt=no-new-privileges \
+            --user "$(id -u):$(id -g)" --mount "type=bind,src=$LAB_WORK,dst=/work" \
+            --workdir /work --env HOME=/tmp --env CI=true \
+            "$LAB_IMAGE" bash -euc '
+              npm test
+              npm run build
+              test -f dist/index.html
+              test -f dist/admin/index.html
+              test -f dist/jung-core/index.php
+            '
+          echo "REGRESSION=PASS"
+          echo "BUILD=PASS"
+          echo "DEPLOYMENT=NOT_REQUESTED"
+
+      - name: Verify checkout remains unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -z "$(git status --porcelain)"
+          echo "ENGINEERING_VALIDATION=PASS"

@@ -221,7 +221,16 @@ async function requestJson<T>(
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(resolveAdminCoreUrl(path), {
+  const url = resolveAdminCoreUrl(path);
+  const read = method === "GET";
+  // La lectura administrativa nunca sale del proxy del mismo origen.
+  if (read && url !== `/jung-core${path}`) {
+    throw new AdminAuthHttpError(403, "WOOLY_ADMIN_PROXY_REQUIRED");
+  }
+  const controller = read ? new AbortController() : undefined;
+  const timer = controller ? setTimeout(() => controller.abort(), 10_000) : undefined;
+  try {
+  const response = await fetch(url, {
     method,
 
     credentials: "include",
@@ -231,6 +240,7 @@ async function requestJson<T>(
     headers,
 
     body: serializedBody,
+    ...(controller ? { signal: controller.signal, redirect: "error" as const } : {}),
   });
 
   if (!response.ok) {
@@ -256,6 +266,22 @@ async function requestJson<T>(
   }
 
   return (await response.json()) as T;
+  } catch (error) {
+    if (controller?.signal.aborted) {
+      throw new AdminAuthHttpError(408, "WOOLY_ADMIN_READ_TIMEOUT");
+    }
+    throw error;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export function loadAdminBrandProductsEnvelope(brandId: string): Promise<unknown> {
+  if (!brandId.trim()) return Promise.reject(new Error("WOOLY_ADMIN_BRAND_REQUIRED"));
+  return requestJson<unknown>(
+    `/catalog-commercial/brands/${encodeURIComponent(brandId)}/products`,
+    "GET",
+  );
 }
 
 export function loginAdmin(credentials: AdminLoginCredentials): Promise<AdminSessionView> {

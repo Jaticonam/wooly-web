@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { resolveAdminCoreUrl } from "@/modules/admin-auth/services/AdminAuthClient";
+import { loadAdminBrandProductsEnvelope } from "@/modules/admin-auth/services/AdminAuthClient";
 
 /**
  * WOOLY-ADMIN-CORE-SEC-01A — lector autenticado aislado.
@@ -78,15 +78,7 @@ const protectedListSchema = z.object({
  */
 export async function loadProtectedBrandProducts(brandId: string): Promise<ProtectedProduct[]> {
   if (!brandId || !brandId.trim()) throw new Error("WOOLY_ADMIN_BRAND_REQUIRED");
-  const path = `/catalog-commercial/brands/${encodeURIComponent(brandId)}/products`;
-  const response = await fetch(resolveAdminCoreUrl(path), {
-    method: "GET",
-    credentials: "include",
-    cache: "no-store",
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) throw new Error(`WOOLY_ADMIN_PRODUCTS_HTTP_${response.status}`);
-  const envelope: unknown = await response.json();
+  const envelope = await loadAdminBrandProductsEnvelope(brandId);
   return protectedListSchema.parse(envelope).data;
 }
 

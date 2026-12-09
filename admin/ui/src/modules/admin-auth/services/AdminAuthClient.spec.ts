@@ -258,3 +258,35 @@ it("publishes one encoded canonical product using only the human session", async
     vi.unstubAllGlobals();
   }
 });
+
+describe("Consolidated commercial read", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
+  it("uses typed HTTP errors and the same-origin proxy without machine keys", async () => {
+    const mock = vi.fn().mockResolvedValue({ ok: false, status: 403,
+      json: async () => ({ message: "Forbidden", reasons: ["BRAND"] }) });
+    vi.stubGlobal("fetch", mock);
+    await expect(attributeClient.loadAdminBrandProductsEnvelope("b/1"))
+      .rejects.toMatchObject({ status: 403, reasons: ["BRAND"] });
+    expect(mock).toHaveBeenCalledWith("/jung-core/catalog-commercial/brands/b%2F1/products",
+      expect.objectContaining({ method: "GET", credentials: "include", cache: "no-store",
+        redirect: "error", headers: { Accept: "application/json" } }));
+  });
+  it("rejects an external administrative base before fetch", async () => {
+    vi.stubEnv("VITE_JUNG_CORE_ADMIN_BASE_URL", "https://example.invalid");
+    const mock = vi.fn();
+    vi.stubGlobal("fetch", mock);
+    await expect(attributeClient.loadAdminBrandProductsEnvelope("b")).rejects.toMatchObject({ status: 403 });
+    expect(mock).not.toHaveBeenCalled();
+  });
+  it("aborts an unresponsive commercial read at ten seconds", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      })));
+    const result = attributeClient.loadAdminBrandProductsEnvelope("b");
+    const assertion = expect(result).rejects.toMatchObject({ status: 408 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await assertion;
+  });
+});

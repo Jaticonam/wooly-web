@@ -81,6 +81,16 @@ export function jungCoreDevProxy(mode: string): Record<string, ProxyOptions> {
      */
     "/jung-core": {
       target: jungCoreDevTarget,
+      bypass(request) {
+        const pathname = (request.url ?? "").split("?")[0];
+        const adminAuth = /^\/jung-core\/admin-auth(?:\/|$)/.test(pathname);
+        const adminRead = request.method === "GET" &&
+          /^\/jung-core\/catalog-commercial(?:\/|$)/.test(pathname);
+        // No fallback a :3000 ni a producción para la sesión o lectura administrativa.
+        if ((adminAuth || adminRead) && jungCoreDevTarget !== "http://127.0.0.1:3100") {
+          return false;
+        }
+      },
       configure(proxy) {
         proxy.on("proxyReq", (proxyRequest, request) => {
           if (masterWriteKey && request.method === "POST" && /^\/catalog-bulk\/brands\/[^/]+\/google-sheets\/[^/]+\/temporary-master\/(preview|prepare|apply)$/.test(proxyRequest.path)) proxyRequest.setHeader("x-jung-core-write-key", masterWriteKey);

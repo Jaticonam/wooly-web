@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { jungCoreAdminProducts } from "../integrations/JungCoreAdminProducts";
 import { loadProtectedBrandProducts } from "../integrations/JungCoreProtectedProducts";
 import { mapProtectedAdminProduct } from "../integrations/JungCoreProtectedProductAdapter";
-import { loadBrandAdminConfiguration } from "@/modules/admin-auth/services/AdminAuthClient";
+import { AdminAuthHttpError, loadAdminSession, loadBrandAdminConfiguration } from "@/modules/admin-auth/services/AdminAuthClient";
 
 export const PRODUCT_ADMIN_AUTO_REFRESH_MS = 5 * 60 * 1000;
 
@@ -22,8 +21,7 @@ export const PRODUCT_ADMIN_PROTECTED_MODE = resolveProtectedProductMode(
 );
 
 export function useAdminProducts(brandId?: string) {
-  const protectedMode = PRODUCT_ADMIN_PROTECTED_MODE;
-  const protectedReady = protectedMode && !!brandId;
+  const protectedReady = !!brandId;
 
   const protectedCatalog = useQuery({
     refetchInterval: PRODUCT_ADMIN_AUTO_REFRESH_MS,
@@ -31,8 +29,14 @@ export function useAdminProducts(brandId?: string) {
     refetchOnWindowFocus: true,
     queryKey: ["products-admin", "protected", brandId],
     enabled: protectedReady,
+    retry: false,
     queryFn: async () => {
       if (!brandId) throw new Error("WOOLY_ADMIN_BRAND_REQUIRED");
+      const session = await loadAdminSession();
+      const accesses = session.accesses.filter((access) => access.brand.slug === "wooly");
+      if (session.authenticated !== true || accesses.length !== 1 || accesses[0].brand.id !== brandId) {
+        throw new AdminAuthHttpError(403, "WOOLY_ADMIN_BRAND_MISMATCH");
+      }
       // El catálogo y sus categorías deben pertenecer a la MISMA marca autenticada.
       const [configuration, raw] = await Promise.all([
         loadBrandAdminConfiguration(brandId),
@@ -53,41 +57,12 @@ export function useAdminProducts(brandId?: string) {
     },
   });
 
-  const products = useQuery({
-    refetchInterval: PRODUCT_ADMIN_AUTO_REFRESH_MS,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-    queryKey: ["products-admin", "core"],
-    enabled: !protectedMode,
-    queryFn: () => jungCoreAdminProducts.list(),
-  });
-  const options = useQuery({
-    refetchInterval: PRODUCT_ADMIN_AUTO_REFRESH_MS,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-    queryKey: ["products-admin", "options"],
-    enabled: !protectedMode,
-    queryFn: () => jungCoreAdminProducts.options(),
-  });
-
-  if (protectedMode) {
-    return {
-      data: protectedCatalog.data?.products ?? [],
-      isLoading: !brandId || protectedCatalog.isLoading,
-      isFullCatalogLoaded: protectedCatalog.isSuccess,
-      error: protectedCatalog.error,
-      categories: protectedCatalog.data?.categories ?? [],
-      reload: async () => { await protectedCatalog.refetch(); },
-    };
-  }
   return {
-    data: products.data ?? [],
-    isLoading: products.isLoading,
-    isFullCatalogLoaded: products.isSuccess,
-    error: products.error ?? options.error,
-    categories: options.data?.categories.map((category) => ({
-      id: category.slug, name: category.name,
-    })) ?? [],
-    reload: async () => { await Promise.all([products.refetch(), options.refetch()]); },
+    data: protectedReady && protectedCatalog.isSuccess ? protectedCatalog.data?.products ?? [] : [],
+    isLoading: !brandId || protectedCatalog.isLoading,
+    isFullCatalogLoaded: protectedReady && protectedCatalog.isSuccess,
+    error: protectedCatalog.error,
+    categories: protectedReady && protectedCatalog.isSuccess ? protectedCatalog.data?.categories ?? [] : [],
+    reload: async () => { if (protectedReady) await protectedCatalog.refetch(); },
   };
 }

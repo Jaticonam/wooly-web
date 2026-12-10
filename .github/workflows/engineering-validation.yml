@@ -68,6 +68,9 @@ jobs:
               'admin/ui/src/modules/products-admin/hooks/useAdminProducts.test.ts',
               'scripts/vite/woolyViteShared.ts',
               'admin/ui/src/modules/admin-auth/services/AdminCoreProxy.spec.ts',
+              'admin/ui/src/modules/products-admin/components/SheetsMasterPanel/SheetsMasterPanel.css',
+              'admin/ui/src/modules/products-admin/components/SheetsMasterPanel/SheetsMasterPanel.test.tsx',
+              'admin/ui/src/modules/products-admin/components/SheetsMasterPanel/SheetsMasterPanel.tsx',
           }
           raw = subprocess.check_output(['git','diff','--no-renames','--name-status','-z',base,'HEAD']).split(b'\0')
           if raw[-1] != b'':

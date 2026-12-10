@@ -31,3 +31,39 @@ describe("triangular commercial reconciliation",()=>{
   it("blocks inventory without mapping",()=>expect(compareCommercial(triangular()).find(r=>r.domain==="INVENTORY")?.status).toBe("BLOCKED"));
   it("never creates executable reports",()=>{const s=triangular();const r=commercialReport(s,compareCommercial(s).map(r=>r.key));expect(r.writeAuthorized).toBe(false);expect(r.items.every(i=>!i.executable)).toBe(true);});
 });
+
+import { createHash } from "node:crypto";
+import { validateCommercialSheetSource } from "./CommercialReconciliationService";
+
+describe("CORE original commercial source integrity", () => {
+  const id = "1lcXoyQqN5bxsogVs8LYtvPJ2eQwf1MereI8ocPBOxX0";
+  const brandId = "9c9db775-ad35-4f39-959c-d9c5ce9a123a";
+  const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+  function signed(reference = hash(JSON.stringify(id)), brand = brandId) {
+    const payload = {
+      contract: "wooly-commercial-source.v1", mode: "READ_ONLY",
+      writeAuthorized: false, applyAvailable: false,
+      brand: { id: brand, slug: "wooly" },
+      source: { kind: "GOOGLE_SHEETS_ORIGINAL", reference, environment: "test" },
+      tabs: [], summary: { rows: 0 },
+    };
+    return { ...payload, capturedAt: "2026-12-10T00:00:00Z", integrity: {
+      algorithm: "SHA-256", scope: "JSON.stringify(payload sin capturedAt ni integrity)",
+      fingerprint: hash(JSON.stringify(payload)),
+    }};
+  }
+  it("accepts CORE JSON-serialized original workbook reference", () => {
+    expect(() => validateCommercialSheetSource(signed(), brandId, hash)).not.toThrow();
+  });
+  it("rejects legacy raw-string hash even with valid payload signature", () => {
+    expect(() => validateCommercialSheetSource(signed(hash(id)), brandId, hash)).toThrow("CORE_SHEET_CONTRACT_INVALID");
+  });
+  it("rejects another brand even with valid payload signature", () => {
+    expect(() => validateCommercialSheetSource(signed(undefined, "other"), brandId, hash)).toThrow("CORE_SHEET_CONTRACT_INVALID");
+  });
+  it("rejects tampered payload", () => {
+    const sheet = signed();
+    sheet.summary.rows = 1;
+    expect(() => validateCommercialSheetSource(sheet, brandId, hash)).toThrow("CORE_SHEET_INTEGRITY_INVALID");
+  });
+});

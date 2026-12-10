@@ -140,3 +140,28 @@ export function commercialReport(snapshot:TriangleSnapshot,selected:readonly str
   const keys=new Set(selected);
   return {contract:RECONCILIATION_CONTRACT,mode:"READ_ONLY",policy:"DENY_ONLY",writeAuthorized:false,applicable:false,writesExecuted:0,masterWorkbook:MASTER_WORKBOOK,sources:{sheet:{capturedAt:snapshot.sheet.capturedAt,integrity:snapshot.sheet.integrity,reference:snapshot.sheet.source.reference},test:{brandId:snapshot.test.brandId,capturedAt:snapshot.test.capturedAt},production:{brandId:snapshot.production.brandId,capturedAt:snapshot.production.capturedAt}},items:compareCommercial(snapshot).filter(r=>keys.has(r.key))} as const;
 }
+
+// Validate the exact CORE source contract before returning any source data.
+export function validateCommercialSheetSource(sheet: Record<string, unknown>, brandId: string, sha256: (serialized: string) => string): void {
+  const { capturedAt, integrity, ...payload } = sheet;
+  const digest = (value: unknown) => sha256(JSON.stringify(value));
+  const proof = z.object({
+    algorithm: z.literal("SHA-256"),
+    scope: z.literal("JSON.stringify(payload sin capturedAt ni integrity)"),
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  }).safeParse(integrity);
+  const source = z.object({
+    contract: z.literal("wooly-commercial-source.v1"), mode: z.literal("READ_ONLY"),
+    writeAuthorized: z.literal(false), applyAvailable: z.literal(false),
+    brand: z.object({ id: z.literal(brandId), slug: z.literal("wooly") }),
+    source: z.object({
+      kind: z.literal("GOOGLE_SHEETS_ORIGINAL"), environment: z.literal("test"),
+      reference: z.literal(digest(MASTER_WORKBOOK)),
+    }),
+  }).safeParse(payload);
+  if (!source.success) throw new Error("CORE_SHEET_CONTRACT_INVALID");
+  if (!proof.success || !z.string().datetime().safeParse(capturedAt).success ||
+      digest(payload) !== proof.data.fingerprint) {
+    throw new Error("CORE_SHEET_INTEGRITY_INVALID");
+  }
+}

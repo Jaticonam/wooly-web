@@ -6,6 +6,7 @@ import { createServer, loadEnv } from "vite";
 import type { Connect, Plugin, ViteDevServer } from "vite";
 
 import { REPO_ROOT } from "./woolyViteShared";
+import { validateCommercialSheetSource } from "../../admin/ui/src/modules/integrations/services/CommercialReconciliationService";
 
 /*
  * W12-03A · Punto de acceso único de desarrollo.
@@ -268,11 +269,14 @@ function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
             readCommercialBrand(PROD_CORE, prodAccess.brand.id, prodHeaders),
             readSyncJson(TEST_CORE, "/catalog-bulk/brands/"+encodeURIComponent(access.brand.id)+"/google-sheets/original/commercial-snapshot", testHeaders, z.record(z.unknown())),
           ]);
-          const {capturedAt, integrity, ...payload} = sheet;
-          const proof = z.object({algorithm:z.literal("SHA-256"),scope:z.literal("JSON.stringify(payload sin capturedAt ni integrity)"),fingerprint:z.string().regex(/^[a-f0-9]{64}$/)}).parse(integrity);
-          const digest=(value:string)=>createHash("sha256").update(value).digest("hex");
-          const source=z.object({contract:z.literal("wooly-commercial-source.v1"),mode:z.literal("READ_ONLY"),writeAuthorized:z.literal(false),applyAvailable:z.literal(false),brand:z.object({id:z.literal(access.brand.id),slug:z.literal("wooly")}),source:z.object({kind:z.literal("GOOGLE_SHEETS_ORIGINAL"),environment:z.literal("test"),reference:z.literal(digest("1lcXoyQqN5bxsogVs8LYtvPJ2eQwf1MereI8ocPBOxX0"))})}).parse(payload);
-          if (!source || !z.string().datetime().safeParse(capturedAt).success || digest(JSON.stringify(payload))!==proof.fingerprint) throw new CoreSyncReadError(502,"CORE_SHEET_INTEGRITY_INVALID");
+          try {
+            validateCommercialSheetSource(sheet, access.brand.id,
+              serialized => createHash("sha256").update(serialized).digest("hex"));
+          } catch (error) {
+            const code = error instanceof Error && error.message === "CORE_SHEET_CONTRACT_INVALID"
+              ? "CORE_SHEET_CONTRACT_INVALID" : "CORE_SHEET_INTEGRITY_INVALID";
+            throw new CoreSyncReadError(502, code);
+          }
           return send(200,{success:true,contract:"wooly-commercial-triangle.read.v1",readOnly:true,writeAuthorized:false,brand:"WOOLY",test,production,sheet});
         }
         if (route === PRICE_SYNC_PATH) {

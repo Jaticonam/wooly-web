@@ -107,14 +107,68 @@ jobs:
           echo "LAB_IMAGE=$image" >> "$GITHUB_ENV"
           echo "NODE_IMAGE=$image"
 
+      - name: Acquire exact private dependency over HTTPS
+        shell: bash
+        env:
+          ADMIN_MASTER_TOKEN: ${{ secrets.JUNG_ADMIN_MASTER_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$ADMIN_MASTER_TOKEN" || { echo 'ADMIN_MASTER_READ_TOKEN_MISSING'; exit 1; }
+          pin=426733d90447eedc4fb1da6c5ed1205df3279e88
+          python3 - "$LAB_WORK" "$pin" <<'PY'
+          import json, pathlib, sys
+          root, pin = pathlib.Path(sys.argv[1]), sys.argv[2]
+          name = '@jung/admin-master'
+          spec = 'github:Jaticonam/jung-admin-master#' + pin
+          lock = json.loads((root / 'package-lock.json').read_text())
+          assert json.loads((root / 'package.json').read_text())['dependencies'][name] == spec
+          assert lock['packages']['']['dependencies'][name] == spec
+          entry = lock['packages']['node_modules/' + name]
+          assert entry['resolved'] == 'git+ssh://git@github.com/Jaticonam/jung-admin-master.git#' + pin
+          assert entry['integrity'] == 'sha512-H+y3uQifHHfonb31IeTmEmdKD0j+BNpV3USgECdt6o3EJAuDEsJnbbqblZCkpe+N5cjtm78NCrhbzIaDlGbokQ=='
+          PY
+          mirror="$(mktemp -d "$RUNNER_TEMP/admin-master.XXXXXXXX")"
+          git init --bare --quiet "$mirror"
+          auth="$(printf 'x-access-token:%s' "$ADMIN_MASTER_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          unset ADMIN_MASTER_TOKEN
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=2 \
+            GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth" \
+            GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false \
+            git -C "$mirror" fetch --no-tags --no-recurse-submodules \
+              https://github.com/Jaticonam/jung-admin-master.git "$pin"
+          unset auth
+          test "$(git -C "$mirror" rev-parse FETCH_HEAD)" = "$pin"
+          git -C "$mirror" update-ref refs/heads/main "$pin"
+          git -C "$mirror" symbolic-ref HEAD refs/heads/main
+          test -z "$(git -C "$mirror" remote)"
+          echo "ADMIN_MASTER_MIRROR=$mirror" >> "$GITHUB_ENV"
+          echo "ADMIN_MASTER_PIN=PASS"
+
       - name: Install locked dependencies without lifecycle scripts
         shell: bash
         run: |
           set -euo pipefail
           docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
             --user "$(id -u):$(id -g)" --mount "type=bind,src=$LAB_WORK,dst=/work" \
+            --mount "type=bind,src=$ADMIN_MASTER_MIRROR,dst=/admin-master,readonly" \
             --workdir /work --env HOME=/tmp --env CI=true \
+            --env GIT_TERMINAL_PROMPT=0 --env GIT_CONFIG_COUNT=4 \
+            --env GIT_CONFIG_KEY_0=url.file:///admin-master.insteadOf \
+            --env GIT_CONFIG_VALUE_0=ssh://git@github.com/Jaticonam/jung-admin-master.git \
+            --env GIT_CONFIG_KEY_1=url.file:///admin-master.insteadOf \
+            --env GIT_CONFIG_VALUE_1=https://github.com/Jaticonam/jung-admin-master.git \
+            --env GIT_CONFIG_KEY_2=url.file:///admin-master.insteadOf \
+            --env GIT_CONFIG_VALUE_2=git@github.com:Jaticonam/jung-admin-master.git \
+            --env GIT_CONFIG_KEY_3=protocol.file.allow --env GIT_CONFIG_VALUE_3=always \
             "$LAB_IMAGE" npm ci --ignore-scripts --no-audit --no-fund
+          test -s "$LAB_WORK/node_modules/@jung/admin-master/dist/index.js"
+          test -s "$LAB_WORK/node_modules/@jung/admin-master/dist/index.d.ts"
+          test -s "$LAB_WORK/node_modules/@jung/admin-master/dist/styles.css"
+          cmp "$LAB_WORK/package.json" <(git show HEAD:package.json)
+          cmp "$LAB_WORK/package-lock.json" <(git show HEAD:package-lock.json)
+          echo "ADMIN_MASTER_DISTRIBUTION=PASS"
 
       - name: Offline regression and build
         shell: bash
@@ -133,6 +187,16 @@ jobs:
           echo "REGRESSION=PASS"
           echo "BUILD=PASS"
           echo "DEPLOYMENT=NOT_REQUESTED"
+
+      - name: Clean isolated dependency mirror
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${ADMIN_MASTER_MIRROR:-}" ]; then
+            [[ "$ADMIN_MASTER_MIRROR" == "$RUNNER_TEMP"/admin-master.* ]]
+            rm -rf -- "$ADMIN_MASTER_MIRROR"
+          fi
 
       - name: Verify checkout remains unchanged
         shell: bash

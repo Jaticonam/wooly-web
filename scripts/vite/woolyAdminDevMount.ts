@@ -1,4 +1,5 @@
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { createServer, loadEnv } from "vite";
@@ -34,6 +35,8 @@ const ADMIN_PATH = /^\/admin(?:[/?#]|$)/;
 
 /* WOOLY-SYNC-01: lectura dual local, sin proxy genérico ni escrituras. */
 const CORE_SYNC_PATH = "/wooly-core-sync/snapshot";
+const PRICE_SYNC_PATH = "/wooly-core-sync/prices";
+const COMMERCIAL_SYNC_PATH = "/wooly-core-sync/commercial";
 const TEST_CORE = "http://127.0.0.1:3100";
 const PROD_CORE = "https://core.jungnegocios.com";
 
@@ -112,6 +115,42 @@ async function readSyncBrand(
   return { brandId, categories: config.data.categories, products: products.data };
 }
 
+const priceProduct = z.object({
+  code: z.string().nullable(), name: z.string(), status: z.string(),
+  category: z.object({ code: z.string() }).nullable(),
+  pricing: z.object({ currency: z.string().nullable(), tiers: z.array(z.object({
+    minimumQuantity: z.number().int().positive(), unitPrice: z.number().finite().nonnegative(),
+  })) }),
+});
+async function readPriceBrand(origin: string, brandId: string, headers: Record<string, string>) {
+  const base = "/catalog-commercial/brands/" + encodeURIComponent(brandId);
+  const [config, products] = await Promise.all([
+    readSyncJson(origin, base + "/admin-configuration", headers, envelope(z.object({
+      brandId: z.string(), defaultPriceList: z.object({ code: z.string().min(1), currency: z.string() }).nullable(),
+    }))),
+    readSyncJson(origin, base + "/products", headers, envelope(z.array(priceProduct))),
+  ]);
+  if (config.data.brandId !== brandId) throw new CoreSyncReadError(502, "CORE_BRAND_MISMATCH");
+  return { brandId, capturedAt: new Date().toISOString(), defaultPriceList: config.data.defaultPriceList, products: products.data };
+}
+
+const commercialProduct = priceProduct.extend({
+  description:z.string().nullable(),barcode:z.string().nullable(),sunatCode:z.string().nullable(),
+  category:z.object({code:z.string(),name:z.string()}).nullable(),
+  offer:z.object({unitPrice:z.number(),startsAt:z.string().nullable(),endsAt:z.string().nullable(),status:z.string()}).nullable(),
+  merchandising:z.object({priority:z.number(),badges:z.array(z.object({code:z.string(),label:z.string().nullable(),active:z.boolean()}))}).nullable(),
+  inventory:z.object({tracked:z.boolean().nullable(),availabilityOverride:z.string().nullable(),balances:z.array(z.object({locationCode:z.string(),locationName:z.string(),onHand:z.number(),reserved:z.number(),available:z.number()}))}),
+});
+async function readCommercialBrand(origin:string,brandId:string,headers:Record<string,string>){
+  const base="/catalog-commercial/brands/"+encodeURIComponent(brandId);
+  const [config,products]=await Promise.all([
+    readSyncJson(origin,base+"/admin-configuration",headers,envelope(z.object({brandId:z.string(),defaultPriceList:z.object({code:z.string(),currency:z.string()}).nullable(),categories:z.array(z.object({code:z.string(),name:z.string(),slug:z.string(),status:z.string()})),badgeDefinitions:z.array(z.object({code:z.string(),label:z.string(),status:z.string()}))}))),
+    readSyncJson(origin,base+"/products",headers,envelope(z.array(commercialProduct))),
+  ]);
+  if(config.data.brandId!==brandId)throw new CoreSyncReadError(502,"CORE_BRAND_MISMATCH");
+  return {...config.data,capturedAt:new Date().toISOString(),products:products.data};
+}
+
 const PROD_LOGIN_PATH = "/wooly-core-sync/login";
 const PROD_SESSION_COOKIE = "wooly_core_prod_session";
 const CORE_SESSION_COOKIE = "jung_admin_session";
@@ -154,7 +193,7 @@ function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
   return (req, res, next) => {
     const url = req.url ?? "";
     const route = url.split("?")[0];
-    if (![CORE_SYNC_PATH, PROD_LOGIN_PATH, APPLY_PATH].includes(route)) return next();
+    if (![CORE_SYNC_PATH, PRICE_SYNC_PATH, COMMERCIAL_SYNC_PATH, PROD_LOGIN_PATH, APPLY_PATH].includes(route)) return next();
     const send = (status: number, data: unknown) => {
       res.statusCode = status;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -222,6 +261,32 @@ function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
         const prodSession = await readSyncJson(PROD_CORE, "/admin-auth/me", prodHeaders, syncSession);
         const prodAccess = prodSession.accesses.find(item => item.brand.slug === "wooly");
         if (!prodAccess) throw new CoreSyncReadError(403, "CORE_PROD_WOOLY_ACCESS_REQUIRED");
+        if (route === COMMERCIAL_SYNC_PATH) {
+          if (access.brand.id !== "9c9db775-ad35-4f39-959c-d9c5ce9a123a" || prodAccess.brand.id !== "0bf6aa4e-0c5b-4010-8f7c-f8f0df477c5f") throw new CoreSyncReadError(403, "CORE_COMMERCIAL_BRAND_MISMATCH");
+          const [test, production, sheet] = await Promise.all([
+            readCommercialBrand(TEST_CORE, access.brand.id, testHeaders),
+            readCommercialBrand(PROD_CORE, prodAccess.brand.id, prodHeaders),
+            readSyncJson(TEST_CORE, "/catalog-bulk/brands/"+encodeURIComponent(access.brand.id)+"/google-sheets/original/commercial-snapshot", testHeaders, z.record(z.unknown())),
+          ]);
+          const {capturedAt, integrity, ...payload} = sheet;
+          const proof = z.object({algorithm:z.literal("SHA-256"),scope:z.literal("JSON.stringify(payload sin capturedAt ni integrity)"),fingerprint:z.string().regex(/^[a-f0-9]{64}$/)}).parse(integrity);
+          const digest=(value:string)=>createHash("sha256").update(value).digest("hex");
+          const source=z.object({contract:z.literal("wooly-commercial-source.v1"),mode:z.literal("READ_ONLY"),writeAuthorized:z.literal(false),applyAvailable:z.literal(false),brand:z.object({id:z.literal(access.brand.id),slug:z.literal("wooly")}),source:z.object({kind:z.literal("GOOGLE_SHEETS_ORIGINAL"),environment:z.literal("test"),reference:z.literal(digest("1lcXoyQqN5bxsogVs8LYtvPJ2eQwf1MereI8ocPBOxX0"))})}).parse(payload);
+          if (!source || !z.string().datetime().safeParse(capturedAt).success || digest(JSON.stringify(payload))!==proof.fingerprint) throw new CoreSyncReadError(502,"CORE_SHEET_INTEGRITY_INVALID");
+          return send(200,{success:true,contract:"wooly-commercial-triangle.read.v1",readOnly:true,writeAuthorized:false,brand:"WOOLY",test,production,sheet});
+        }
+        if (route === PRICE_SYNC_PATH) {
+          if (access.brand.id !== "9c9db775-ad35-4f39-959c-d9c5ce9a123a" ||
+              prodAccess.brand.id !== "0bf6aa4e-0c5b-4010-8f7c-f8f0df477c5f") {
+            throw new CoreSyncReadError(403, "CORE_PRICE_BRAND_MISMATCH");
+          }
+          const [test, production] = await Promise.all([
+            readPriceBrand(TEST_CORE, access.brand.id, testHeaders),
+            readPriceBrand(PROD_CORE, prodAccess.brand.id, prodHeaders),
+          ]);
+          return send(200, { success: true, contract: "wooly-commercial-prices.read.v1",
+            readOnly: true, writeAuthorized: false, brand: "WOOLY", test, production });
+        }
         const [test, production] = await Promise.all([
           readSyncBrand(TEST_CORE, access.brand.id, testHeaders),
           readSyncBrand(PROD_CORE, prodAccess.brand.id, prodHeaders),

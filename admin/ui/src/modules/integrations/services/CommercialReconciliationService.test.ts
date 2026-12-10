@@ -1,0 +1,33 @@
+import { describe,it,expect } from "vitest";
+import { comparePrices,reviewReport,snapshotSchema,type PriceSnapshot } from "./CommercialReconciliationService";
+const priceList={code:"DEFAULT",currency:"PEN"};
+const row=(code:string,prices:[number,number][])=>({code,name:code,status:"DRAFT",category:{code:"FLOWERS"},pricing:{currency:prices.length?"PEN":null,tiers:prices.map(([minimumQuantity,unitPrice])=>({minimumQuantity,unitPrice}))}});
+const fixture=(test:ReturnType<typeof row>[],production:ReturnType<typeof row>[]):PriceSnapshot=>({success:true,contract:"wooly-commercial-prices.read.v1",readOnly:true,writeAuthorized:false,brand:"WOOLY",test:{brandId:"9c9db775-ad35-4f39-959c-d9c5ce9a123a",capturedAt:"2026-12-10T00:00:00Z",defaultPriceList:priceList,products:test},production:{brandId:"0bf6aa4e-0c5b-4010-8f7c-f8f0df477c5f",capturedAt:"2026-12-10T00:00:00Z",defaultPriceList:priceList,products:production}});
+describe("commercial price reconciliation",()=>{
+  it("compares dynamic quantities and zero without conflating absence",()=>{expect(comparePrices(fixture([row("A",[[1,0],[25,2]])],[row("A",[[1,0]])])).map(r=>r.status)).toEqual(["MATCH","MISSING_IN_PRODUCTION"]);});
+  it("detects different amounts",()=>expect(comparePrices(fixture([row("A",[[1,5]])],[row("A",[[1,6]])]))[0].status).toBe("DIFFERENT_VALUE"));
+  it("protects CT-554",()=>expect(comparePrices(fixture([row("CT-554",[[1,5]])],[row("CT-554",[[1,6]])]))[0].status).toBe("PROTECTED_CONFLICT"));
+  it("blocks duplicate codes",()=>expect(comparePrices(fixture([row("A",[]),row("A",[])],[row("A",[])]))[0].status).toBe("BLOCKED"));
+  it("blocks duplicate tiers",()=>expect(comparePrices(fixture([row("A",[[1,2],[1,3]])],[row("A",[])]))[0].status).toBe("BLOCKED"));
+  it("preserves production only",()=>expect(comparePrices(fixture([],[row("A",[[1,2]])]))[0].status).toBe("PRODUCTION_ONLY"));
+  it("blocks missing destination product",()=>expect(comparePrices(fixture([row("A",[[1,2]])],[]))[0].status).toBe("BLOCKED"));
+  it("rejects wrong brand",()=>{const s=fixture([],[]);s.test.brandId=s.production.brandId;expect(snapshotSchema.safeParse(s).success).toBe(false);});
+  it("blocks different price lists",()=>{const s=fixture([row("A",[[1,2]])],[row("A",[])]);s.production.defaultPriceList={code:"OTHER",currency:"PEN"};expect(comparePrices(s)[0].status).toBe("BLOCKED");});
+  it("produces non executable review and excludes unknown keys",()=>{const s=fixture([row("A",[[1,2]])],[row("A",[])]);const r=reviewReport(s,[comparePrices(s)[0].key,"unknown"]);expect(r).toMatchObject({writeAuthorized:false,applicable:false,writesExecuted:0,masterSheetStatus:"NOT_EVALUATED"});expect(r.items).toHaveLength(1);expect(r.items[0].executable).toBe(false);});
+});
+
+import { compareCommercial, triangleSchema, commercialReport, type TriangleSnapshot } from "./CommercialReconciliationService";
+function triangular():TriangleSnapshot{
+  const cats=["flores","peluches","papeles","cajas","cintas","globos","accesorios","llaveros","hotwheels"] as const;
+  const base=fixture([row("A",[[1,5]])],[row("A",[])]);
+  const enrich=(e:PriceSnapshot["test"])=>({...e,categories:[{code:"FLOWERS",name:"Flores",slug:"flores",status:"ACTIVE"}],badgeDefinitions:[],products:e.products.map(p=>({...p,description:null,barcode:null,sunatCode:null,category:{code:"FLOWERS",name:"Flores"},offer:null,merchandising:null,inventory:{tracked:null,availabilityOverride:null,balances:[]}}))});
+  return {success:true,contract:"wooly-commercial-triangle.read.v1",readOnly:true,writeAuthorized:false,brand:"WOOLY",test:enrich(base.test),production:enrich(base.production),sheet:{contract:"wooly-commercial-source.v1",mode:"READ_ONLY",writeAuthorized:false,applyAvailable:false,brand:{id:"9c9db775-ad35-4f39-959c-d9c5ce9a123a",slug:"wooly"},source:{kind:"GOOGLE_SHEETS_ORIGINAL",environment:"test",reference:"a".repeat(64)},capturedAt:base.test.capturedAt,integrity:{algorithm:"SHA-256",scope:"fixture",fingerprint:"b".repeat(64)},tabs:cats.map((category,gid)=>({gid,title:category,category,priceScales:[{minimumQuantity:1,header:"1u"}],commercialColumns:{description:true,barcode:true,sunatCode:true},offerColumnPresent:true,inventoryColumns:["Stock Zela"],rows:gid===0?[{gid,rowNumber:2,category,code:"A",rawCode:"A",name:"A",description:null,barcode:null,sunatCode:null,prices:[{minimumQuantity:1,value:5}],offer:null,inventory:[],priority:null,badges:null,duplicateCode:false,identityConflict:false,issues:[]}]:[]}))}};
+}
+describe("triangular commercial reconciliation",()=>{
+  it("compares original sheet and both environments",()=>{const r=compareCommercial(triangular()).find(r=>r.domain==="PRICE");expect(r).toMatchObject({sheet:{state:"PRESENT",value:5},test:{state:"PRESENT",value:5},production:{state:"ABSENT"},status:"MISSING_IN_PRODUCTION",executable:false});});
+  it("exposes seven domains",()=>expect(new Set(compareCommercial(triangular()).map(r=>r.domain)).size).toBe(7));
+  it("blocks duplicate source identities",()=>{const s=triangular();s.sheet.tabs[0].rows.push({...s.sheet.tabs[0].rows[0],rowNumber:3});expect(compareCommercial(s).find(r=>r.code==="A")?.reasons).toContain("IDENTITY_CONFLICT");});
+  it("rejects incomplete source",()=>{const s=triangular();s.sheet.tabs.pop();expect(triangleSchema.safeParse(s).success).toBe(false);});
+  it("blocks inventory without mapping",()=>expect(compareCommercial(triangular()).find(r=>r.domain==="INVENTORY")?.status).toBe("BLOCKED"));
+  it("never creates executable reports",()=>{const s=triangular();const r=commercialReport(s,compareCommercial(s).map(r=>r.key));expect(r.writeAuthorized).toBe(false);expect(r.items.every(i=>!i.executable)).toBe(true);});
+});

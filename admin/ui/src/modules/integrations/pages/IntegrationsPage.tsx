@@ -1,5 +1,6 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { useState } from "react";
+import CommercialPriceSyncPanel from "../components/CommercialPriceSyncPanel";
 import { z } from "zod";
 import { Database, ExternalLink, Images, Sheet, Workflow } from "lucide-react";
 
@@ -408,7 +409,7 @@ export default function IntegrationsPage() {
             <NavLink to="/admin" className="mt-4 inline-block text-sm font-semibold text-cyan-700">
               Abrir Product Explorer
             </NavLink>
-            {import.meta.env.DEV ? <CoreSyncReadPanel /> : null}
+            {import.meta.env.DEV ? <><CoreSyncReadPanel /><CommercialPriceSyncPanel /></> : null}
           </section>
         ) : null}
 

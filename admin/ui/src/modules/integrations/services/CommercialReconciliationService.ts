@@ -1,0 +1,142 @@
+import { z } from "zod";
+
+export const MASTER_WORKBOOK = "1lcXoyQqN5bxsogVs8LYtvPJ2eQwf1MereI8ocPBOxX0";
+export const RECONCILIATION_CONTRACT = "commercial-reconciliation.v1";
+const brandIds = { test: "9c9db775-ad35-4f39-959c-d9c5ce9a123a", production: "0bf6aa4e-0c5b-4010-8f7c-f8f0df477c5f" } as const;
+const tier = z.object({ minimumQuantity: z.number().int().positive(), unitPrice: z.number().finite().nonnegative() });
+const product = z.object({ code: z.string().nullable(), name: z.string(), status: z.string(), category: z.object({code:z.string()}).nullable(), pricing:z.object({currency:z.string().nullable(),tiers:z.array(tier)}) });
+const environment = z.object({brandId:z.string(),capturedAt:z.string().datetime(),defaultPriceList:z.object({code:z.string().min(1),currency:z.string()}).nullable(),products:z.array(product)});
+export const snapshotSchema = z.object({ success:z.literal(true),contract:z.literal("wooly-commercial-prices.read.v1"),readOnly:z.literal(true),writeAuthorized:z.literal(false),brand:z.literal("WOOLY"),test:environment,production:environment }).superRefine((s,ctx)=>{
+  for(const key of ["test","production"] as const) if(s[key].brandId!==brandIds[key]) ctx.addIssue({code:"custom",path:[key,"brandId"],message:"CORE_PRICE_BRAND_MISMATCH"});
+});
+export type PriceSnapshot = z.infer<typeof snapshotSchema>;
+type Product = z.infer<typeof product>;
+export type PriceStatus = "MATCH"|"MISSING_IN_PRODUCTION"|"DIFFERENT_VALUE"|"PRODUCTION_ONLY"|"MISSING_IN_TEST"|"PROTECTED_CONFLICT"|"BLOCKED";
+export type PriceRow = { key:string; code:string; name:string; category:string; quantity:number|null; test:number|null; production:number|null; status:PriceStatus; reasons:string[]; executable:false };
+const protectedCodes = new Set(["CT-554","CT-533","CT-554-03"]);
+const validCode = (code:string|null):code is string => !!code && code.trim()===code;
+const cents = (n:number) => Math.round(n*100);
+const validMoney = (n:number) => Number.isSafeInteger(cents(n)) && Math.abs(n*100-cents(n))<0.000001;
+function index(rows:Product[]) {
+  const result=new Map<string,Product[]>();
+  for(const row of rows) if(validCode(row.code)) result.set(row.code,[...(result.get(row.code)??[]),row]);
+  return result;
+}
+export function comparePrices(input:PriceSnapshot):PriceRow[] {
+  const s=snapshotSchema.parse(input), t=index(s.test.products), p=index(s.production.products);
+  const out:PriceRow[]=[];
+  const sameList=!!s.test.defaultPriceList && !!s.production.defaultPriceList && s.test.defaultPriceList.code===s.production.defaultPriceList.code && s.test.defaultPriceList.currency==="PEN" && s.production.defaultPriceList.currency==="PEN";
+  for(const [side,rows] of [["TEST",s.test.products],["PROD",s.production.products]] as const)
+    rows.forEach((r,i)=>{if(!validCode(r.code))out.push({key:JSON.stringify([side,i]),code:r.code??"Sin código",name:r.name,category:r.category?.code??"",quantity:null,test:null,production:null,status:"BLOCKED",reasons:["IDENTITY_INVALID"],executable:false});});
+  for(const code of [...new Set([...t.keys(),...p.keys()])].sort()){
+    const ts=t.get(code)??[],ps=p.get(code)??[],a=ts[0],b=ps[0],r=a??b;
+    const reasons:string[]=[];
+    if(ts.length>1||ps.length>1) reasons.push("IDENTITY_DUPLICATE");
+    if(!sameList) reasons.push("PRICE_LIST_UNVERIFIED");
+    if(a&&b&&(!a.category||!b.category||a.category.code!==b.category.code)) reasons.push("CATEGORY_MISMATCH");
+    for(const v of [a,b]) if(v && (new Set(v.pricing.tiers.map(x=>x.minimumQuantity)).size!==v.pricing.tiers.length || v.pricing.tiers.some(x=>!validMoney(x.unitPrice)) || (v.pricing.tiers.length>0&&v.pricing.currency!=="PEN"))) reasons.push("INVALID_PRICING");
+    const common={code,name:r.name,category:r.category?.code??"",executable:false as const};
+    if(reasons.length){out.push({...common,key:JSON.stringify([code,null]),quantity:null,test:null,production:null,status:"BLOCKED",reasons});continue;}
+    const quantities=[...new Set([...(a?.pricing.tiers??[]),...(b?.pricing.tiers??[])].map(x=>x.minimumQuantity))].sort((x,y)=>x-y);
+    for(const q of quantities.length?quantities:[null]){
+      const tv=a?.pricing.tiers.find(x=>x.minimumQuantity===q)?.unitPrice??null;
+      const pv=b?.pricing.tiers.find(x=>x.minimumQuantity===q)?.unitPrice??null;
+      let status:PriceStatus=tv===null&&pv===null?"MISSING_IN_TEST":tv!==null&&pv!==null&&cents(tv)===cents(pv)?"MATCH":!a?"PRODUCTION_ONLY":tv===null?"MISSING_IN_TEST":pv===null?"MISSING_IN_PRODUCTION":"DIFFERENT_VALUE";
+      const why=["MASTER_SHEET_NOT_VERIFIED"];
+      if(!b){status="BLOCKED";why.push("PRODUCT_MISSING_IN_PRODUCTION");}
+      if(status!=="MATCH"&&protectedCodes.has(code)){status="PROTECTED_CONFLICT";why.push("PROTECTED_PRODUCT");}
+      out.push({...common,key:JSON.stringify([code,q]),quantity:q,test:tv,production:pv,status,reasons:why});
+    }
+  }
+  return out;
+}
+export async function readPriceSnapshot():Promise<PriceSnapshot>{
+  const response=await fetch("/wooly-core-sync/prices",{method:"GET",credentials:"same-origin",cache:"no-store",headers:{"X-Wooly-Sync":"1",Accept:"application/json"},signal:AbortSignal.timeout(60000)});
+  if(!response.ok)throw new Error("COMMERCIAL_READ_HTTP_"+response.status);
+  return snapshotSchema.parse(await response.json());
+}
+export function reviewReport(snapshot:PriceSnapshot,selection:readonly string[]){
+  const rows=comparePrices(snapshot);
+  const keys=new Set(selection);
+  return {contract:RECONCILIATION_CONTRACT,domain:"PRICE",mode:"READ_ONLY",writeAuthorized:false,applicable:false,writesExecuted:0,masterWorkbook:MASTER_WORKBOOK,masterSheetStatus:"NOT_EVALUATED",sources:{test:{brandId:snapshot.test.brandId,capturedAt:snapshot.test.capturedAt,defaultPriceList:snapshot.test.defaultPriceList},production:{brandId:snapshot.production.brandId,capturedAt:snapshot.production.capturedAt,defaultPriceList:snapshot.production.defaultPriceList}},items:rows.filter(r=>keys.has(r.key))} as const;
+}
+
+/** Triangular review. The original source is authenticated and hashed by the local middleware. */
+const cell=z.union([z.string(),z.number(),z.boolean(),z.null()]);
+const categories=["flores","peluches","papeles","cajas","cintas","globos","accesorios","llaveros","hotwheels"] as const;
+const cat=z.enum(categories);
+const sheetRow=z.object({gid:z.number().int(),rowNumber:z.number().int().min(2),category:cat,code:z.string().nullable(),rawCode:cell,name:cell,description:cell,barcode:cell,sunatCode:cell,prices:z.array(z.object({minimumQuantity:z.number().int().positive(),value:cell})),offer:cell,inventory:z.array(z.object({header:z.string(),value:cell})),priority:cell,badges:cell,duplicateCode:z.boolean(),identityConflict:z.boolean(),issues:z.array(z.string())});
+const sheetTab=z.object({gid:z.number().int(),title:z.string(),category:cat,priceScales:z.array(z.object({minimumQuantity:z.number().int().positive(),header:z.string()})),commercialColumns:z.object({description:z.boolean(),barcode:z.boolean(),sunatCode:z.boolean()}),offerColumnPresent:z.boolean(),inventoryColumns:z.array(z.string()),rows:z.array(sheetRow)});
+const extendedProduct=product.extend({description:z.string().nullable(),barcode:z.string().nullable(),sunatCode:z.string().nullable(),category:z.object({code:z.string(),name:z.string()}).nullable(),offer:z.object({unitPrice:z.number(),startsAt:z.string().nullable(),endsAt:z.string().nullable(),status:z.string()}).nullable(),merchandising:z.object({priority:z.number(),badges:z.array(z.object({code:z.string(),label:z.string().nullable(),active:z.boolean()}))}).nullable(),inventory:z.object({tracked:z.boolean().nullable(),availabilityOverride:z.string().nullable(),balances:z.array(z.object({locationCode:z.string(),locationName:z.string(),onHand:z.number(),reserved:z.number(),available:z.number()}))})});
+const extendedEnv=environment.extend({products:z.array(extendedProduct),categories:z.array(z.object({code:z.string(),name:z.string(),slug:z.string(),status:z.string()})),badgeDefinitions:z.array(z.object({code:z.string(),label:z.string(),status:z.string()}))});
+export const triangleSchema=z.object({success:z.literal(true),contract:z.literal("wooly-commercial-triangle.read.v1"),readOnly:z.literal(true),writeAuthorized:z.literal(false),brand:z.literal("WOOLY"),test:extendedEnv,production:extendedEnv,sheet:z.object({contract:z.literal("wooly-commercial-source.v1"),mode:z.literal("READ_ONLY"),writeAuthorized:z.literal(false),applyAvailable:z.literal(false),brand:z.object({id:z.literal(brandIds.test),slug:z.literal("wooly")}),source:z.object({kind:z.literal("GOOGLE_SHEETS_ORIGINAL"),environment:z.literal("test"),reference:z.string().regex(/^[a-f0-9]{64}$/)}),capturedAt:z.string().datetime(),integrity:z.object({algorithm:z.literal("SHA-256"),scope:z.string(),fingerprint:z.string().regex(/^[a-f0-9]{64}$/)}),tabs:z.array(sheetTab).length(9)})}).superRefine((v,ctx)=>{
+  const fail=(message:string)=>ctx.addIssue({code:"custom",message});
+  if(v.test.brandId!==brandIds.test||v.production.brandId!==brandIds.production)fail("BRAND_MISMATCH");
+  if(new Set(v.sheet.tabs.map(t=>t.category)).size!==9||new Set(v.sheet.tabs.map(t=>t.gid)).size!==9)fail("INCOMPLETE_TABS");
+  for(const t of v.sheet.tabs)if(t.rows.some(r=>r.gid!==t.gid||r.category!==t.category)||new Set(t.rows.map(r=>r.rowNumber)).size!==t.rows.length)fail("SHEET_ROW_MISMATCH");
+});
+export type TriangleSnapshot=z.infer<typeof triangleSchema>;
+export type Domain="PRICE"|"PRODUCT"|"CATEGORY"|"OFFER"|"INVENTORY"|"PRIORITY"|"BADGE";
+type Value={state:"PRESENT"|"EMPTY"|"ABSENT"|"NOT_REPRESENTED"|"INVALID";value:unknown};
+export type CommercialRow={key:string;code:string;category:string;domain:Domain;field:string;sheet:Value;test:Value;production:Value;status:string;reasons:string[];executable:false};
+const absent:Value={state:"ABSENT",value:null};
+const unrepresented:Value={state:"NOT_REPRESENTED",value:null};
+const val=(value:unknown):Value=>value===undefined?absent:value===null||value===""?{state:"EMPTY",value:null}:{state:"PRESENT",value};
+const money=(value:unknown):Value=>{
+  if(value===null||value===undefined||value==="")return val(value);
+  const n=typeof value==="number"?value:typeof value==="string"&&/^\d+(\.\d{1,2})?$/.test(value.trim())?Number(value):NaN;
+  return Number.isFinite(n)&&n>=0&&validMoney(n)?val(cents(n)/100):{state:"INVALID",value};
+};
+const norm=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g,"");
+const eq=(a:Value,b:Value)=>a.state===b.state&&JSON.stringify(a.value)===JSON.stringify(b.value);
+const identity=(v:string)=>v.normalize("NFC").toUpperCase();
+export function compareCommercial(input:TriangleSnapshot):CommercialRow[]{
+  const s=triangleSchema.parse(input),out:CommercialRow[]=[];
+  const ss=s.sheet.tabs.flatMap(t=>t.rows);
+  const group=<T extends {code:string|null}>(rows:T[])=>{const m=new Map<string,T[]>();for(const r of rows)if(validCode(r.code))m.set(r.code,[...(m.get(r.code)??[]),r]);return m;};
+  const si=group(ss),ti=group(s.test.products),pi=group(s.production.products);
+  const codes=[...new Set([...si.keys(),...ti.keys(),...pi.keys()])].sort();
+  const collisions=new Map<string,number>();for(const c of codes)collisions.set(identity(c),(collisions.get(identity(c))??0)+1);
+  function add(code:string,category:string,domain:Domain,field:string,a:Value,b:Value,c:Value,reasons:string[]=[]){
+    let status=eq(a,b)&&eq(b,c)?"MATCH":a.state==="INVALID"||b.state==="INVALID"||c.state==="INVALID"?"INVALID_VALUE":a.state==="NOT_REPRESENTED"?"NOT_REPRESENTED":a.state==="ABSENT"?"MISSING_IN_SHEET":b.state==="ABSENT"&&c.state==="ABSENT"?"SHEET_ONLY":b.state==="ABSENT"?"MISSING_IN_TEST":c.state==="ABSENT"?"MISSING_IN_PRODUCTION":!eq(a,b)?"SOURCE_DIVERGENCE":"DIFFERENT_VALUE";
+    if(reasons.length)status="BLOCKED";
+    if(status!=="MATCH"&&protectedCodes.has(code)){status="PROTECTED_CONFLICT";reasons=[...reasons,"PROTECTED_PRODUCT"];}
+    out.push({key:JSON.stringify([code,domain,field]),code,category,domain,field,sheet:a,test:b,production:c,status,reasons,executable:false});
+  }
+  for(const [side,rows] of [["SHEET",ss],["TEST",s.test.products],["PROD",s.production.products]] as const)
+    rows.forEach((r,i)=>{if(!validCode(r.code))add("Sin código "+side+" "+i,"","PRODUCT","identity",absent,absent,absent,["IDENTITY_INVALID"]);});
+  for(const code of codes){
+    const a=si.get(code)??[],b=ti.get(code)??[],c=pi.get(code)??[],x=a[0],y=b[0],z=c[0];
+    const category=x?.category??y?.category?.code??z?.category?.code??"";
+    if(a.length>1||b.length>1||c.length>1||collisions.get(identity(code))!==1||a.some(r=>r.identityConflict||r.duplicateCode||r.issues.length)){
+      add(code,category,"PRODUCT","identity",val(a),val(b.map(r=>r.code)),val(c.map(r=>r.code)),["IDENTITY_CONFLICT"]);continue;
+    }
+    const tab=s.sheet.tabs.find(t=>t.category===x?.category);
+    const source=(field:"name"|"description"|"barcode"|"sunatCode")=>!x?absent:field!=="name"&&!tab?.commercialColumns[field]?unrepresented:val(x[field]);
+    for(const field of ["name","description","barcode","sunatCode"] as const)add(code,category,"PRODUCT",field,source(field),val(y?.[field]),val(z?.[field]));
+    const catValue=(v:typeof y)=>v?val(v.category?norm(v.category.name):null):absent;
+    add(code,category,"CATEGORY","assignment",x?val(x.category):absent,catValue(y),catValue(z));
+    const listOk=!!s.test.defaultPriceList&&!!s.production.defaultPriceList&&s.test.defaultPriceList.code===s.production.defaultPriceList.code&&s.test.defaultPriceList.currency==="PEN"&&s.production.defaultPriceList.currency==="PEN";
+    const priceIssues=(!listOk?["PRICE_LIST_UNVERIFIED"]:[]).concat([y,z].some(r=>r&&(new Set(r.pricing.tiers.map(t=>t.minimumQuantity)).size!==r.pricing.tiers.length||(r.pricing.tiers.length>0&&r.pricing.currency!=="PEN")))?["INVALID_PRICING"]:[],x&&new Set(x.prices.map(t=>t.minimumQuantity)).size!==x.prices.length?["SHEET_SCALE_DUPLICATE"]:[]);
+    const quantities=[...new Set([...(x?.prices??[]),...(y?.pricing.tiers??[]),...(z?.pricing.tiers??[])].map(t=>t.minimumQuantity))].sort((a,b)=>a-b);
+    for(const q of quantities)add(code,category,"PRICE",q+"u",x?tab?.priceScales.some(t=>t.minimumQuantity===q)?money(x.prices.find(t=>t.minimumQuantity===q)?.value):unrepresented:absent,money(y?.pricing.tiers.find(t=>t.minimumQuantity===q)?.unitPrice),money(z?.pricing.tiers.find(t=>t.minimumQuantity===q)?.unitPrice),priceIssues);
+    add(code,category,"OFFER","unitPrice",x?tab?.offerColumnPresent?money(x.offer):unrepresented:absent,y?money(y.offer?.unitPrice??null):absent,z?money(z.offer?.unitPrice??null):absent,["OFFER_VALIDITY_NOT_HOMOLOGATED"]);
+    add(code,category,"INVENTORY","balances",x?val(x.inventory):absent,val(y?.inventory),val(z?.inventory),["INVENTORY_LOCATION_MAPPING_REQUIRED"]);
+    add(code,category,"PRIORITY","priority",val(x?.priority),y?val(y.merchandising?.priority??null):absent,z?val(z.merchandising?.priority??null):absent);
+    add(code,category,"BADGE","assignments",val(x?.badges),y?val(y.merchandising?.badges??[]):absent,z?val(z.merchandising?.badges??[]):absent,["BADGE_ENCODING_NOT_HOMOLOGATED"]);
+  }
+  for(const category of categories){
+    const a=s.test.categories.filter(c=>norm(c.name)===category),b=s.production.categories.filter(c=>norm(c.name)===category);
+    add("@CATEGORY:"+category,category,"CATEGORY","definition",val(category),a.length===1?val(norm(a[0].name)):absent,b.length===1?val(norm(b[0].name)):absent,a.length>1||b.length>1?["CATEGORY_IDENTITY_CONFLICT"]:[]);
+  }
+  return out;
+}
+export async function readCommercialSnapshot():Promise<TriangleSnapshot>{
+  const response=await fetch("/wooly-core-sync/commercial",{method:"GET",credentials:"same-origin",cache:"no-store",headers:{"X-Wooly-Sync":"1",Accept:"application/json"},signal:AbortSignal.timeout(60000)});
+  if(!response.ok)throw new Error("COMMERCIAL_READ_HTTP_"+response.status);
+  return triangleSchema.parse(await response.json());
+}
+export function commercialReport(snapshot:TriangleSnapshot,selected:readonly string[]){
+  const keys=new Set(selected);
+  return {contract:RECONCILIATION_CONTRACT,mode:"READ_ONLY",policy:"DENY_ONLY",writeAuthorized:false,applicable:false,writesExecuted:0,masterWorkbook:MASTER_WORKBOOK,sources:{sheet:{capturedAt:snapshot.sheet.capturedAt,integrity:snapshot.sheet.integrity,reference:snapshot.sheet.source.reference},test:{brandId:snapshot.test.brandId,capturedAt:snapshot.test.capturedAt},production:{brandId:snapshot.production.brandId,capturedAt:snapshot.production.capturedAt}},items:compareCommercial(snapshot).filter(r=>keys.has(r.key))} as const;
+}

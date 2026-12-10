@@ -21,7 +21,7 @@ function triangular():TriangleSnapshot{
   const cats=["flores","peluches","papeles","cajas","cintas","globos","accesorios","llaveros","hotwheels"] as const;
   const base=fixture([row("A",[[1,5]])],[row("A",[])]);
   const enrich=(e:PriceSnapshot["test"])=>({...e,categories:[{code:"FLOWERS",name:"Flores",slug:"flores",status:"ACTIVE"}],badgeDefinitions:[],products:e.products.map(p=>({...p,description:null,barcode:null,sunatCode:null,category:{code:"FLOWERS",name:"Flores"},offer:null,merchandising:null,inventory:{tracked:null,availabilityOverride:null,balances:[]}}))});
-  return {success:true,contract:"wooly-commercial-triangle.read.v1",readOnly:true,writeAuthorized:false,brand:"WOOLY",test:enrich(base.test),production:enrich(base.production),sheet:{contract:"wooly-commercial-source.v1",mode:"READ_ONLY",writeAuthorized:false,applyAvailable:false,brand:{id:"9c9db775-ad35-4f39-959c-d9c5ce9a123a",slug:"wooly"},source:{kind:"GOOGLE_SHEETS_ORIGINAL",environment:"test",reference:"a".repeat(64)},capturedAt:base.test.capturedAt,integrity:{algorithm:"SHA-256",scope:"fixture",fingerprint:"b".repeat(64)},tabs:cats.map((category,gid)=>({gid,title:category,category,priceScales:[{minimumQuantity:1,header:"1u"}],commercialColumns:{description:true,barcode:true,sunatCode:true},offerColumnPresent:true,inventoryColumns:["Stock Zela"],rows:gid===0?[{gid,rowNumber:2,category,code:"A",rawCode:"A",name:"A",description:null,barcode:null,sunatCode:null,prices:[{minimumQuantity:1,value:5}],offer:null,inventory:[],priority:null,badges:null,duplicateCode:false,identityConflict:false,issues:[]}]:[]}))}};
+  return {success:true,contract:"wooly-commercial-triangle.read.v1",readOnly:true,writeAuthorized:false,brand:"WOOLY",test:{...enrich(base.test),defaultPriceList:{code:"WOOLY-PEN-TEST",currency:"PEN"}},production:{...enrich(base.production),defaultPriceList:{code:"WOOLY-DEFAULT",currency:"PEN"}},sheet:{contract:"wooly-commercial-source.v1",mode:"READ_ONLY",writeAuthorized:false,applyAvailable:false,brand:{id:"9c9db775-ad35-4f39-959c-d9c5ce9a123a",slug:"wooly"},source:{kind:"GOOGLE_SHEETS_ORIGINAL",environment:"test",reference:"a".repeat(64)},capturedAt:base.test.capturedAt,integrity:{algorithm:"SHA-256",scope:"fixture",fingerprint:"b".repeat(64)},tabs:cats.map((category,gid)=>({gid,title:category,category,priceScales:[{minimumQuantity:1,header:"1u"}],commercialColumns:{description:true,barcode:true,sunatCode:true},offerColumnPresent:true,inventoryColumns:["Stock Zela"],rows:gid===0?[{gid,rowNumber:2,category,code:"A",rawCode:"A",name:"A",description:null,barcode:null,sunatCode:null,prices:[{minimumQuantity:1,value:5}],offer:null,inventory:[],priority:null,badges:null,duplicateCode:false,identityConflict:false,issues:[]}]:[]}))}};
 }
 describe("triangular commercial reconciliation",()=>{
   it("compares original sheet and both environments",()=>{const r=compareCommercial(triangular()).find(r=>r.domain==="PRICE");expect(r).toMatchObject({sheet:{state:"PRESENT",value:5},test:{state:"PRESENT",value:5},production:{state:"ABSENT"},status:"MISSING_IN_PRODUCTION",executable:false});});
@@ -65,5 +65,49 @@ describe("CORE original commercial source integrity", () => {
     const sheet = signed();
     sheet.summary.rows = 1;
     expect(() => validateCommercialSheetSource(sheet, brandId, hash)).toThrow("CORE_SHEET_INTEGRITY_INVALID");
+  });
+});
+
+describe("WOOLY explicit read-only price-list homologation", () => {
+  const prices = (s:TriangleSnapshot) => compareCommercial(s).filter(r=>r.domain==="PRICE");
+  it("accepts the exact authorized pair and preserves non-executable output",()=>{
+    const s=triangular();
+    expect(prices(s)[0]).toMatchObject({status:"MISSING_IN_PRODUCTION",executable:false});
+    expect(prices(s)[0].reasons).not.toContain("PRICE_LIST_UNVERIFIED");
+    expect(commercialReport(s,prices(s).map(r=>r.key))).toMatchObject({applicable:false,writeAuthorized:false,writesExecuted:0});
+  });
+  it("rejects unknown TEST list even with PEN",()=>{
+    const s=triangular();s.test.defaultPriceList={code:"OTHER",currency:"PEN"};
+    expect(prices(s)[0]).toMatchObject({status:"BLOCKED",reasons:["PRICE_LIST_UNVERIFIED"]});
+  });
+  it("rejects unknown production list even with PEN",()=>{
+    const s=triangular();s.production.defaultPriceList={code:"OTHER",currency:"PEN"};
+    expect(prices(s)[0].reasons).toContain("PRICE_LIST_UNVERIFIED");
+  });
+  it("rejects identical but unauthorized codes",()=>{
+    const s=triangular();s.production.defaultPriceList=s.test.defaultPriceList;
+    expect(prices(s)[0].reasons).toContain("PRICE_LIST_UNVERIFIED");
+  });
+  it("rejects reversed mapping",()=>{
+    const s=triangular();[s.test.defaultPriceList,s.production.defaultPriceList]=[s.production.defaultPriceList,s.test.defaultPriceList];
+    expect(prices(s)[0].reasons).toContain("PRICE_LIST_UNVERIFIED");
+  });
+  it("rejects missing list",()=>{
+    const s=triangular();s.production.defaultPriceList=null;
+    expect(prices(s)[0].reasons).toContain("PRICE_LIST_UNVERIFIED");
+  });
+  it("rejects different currency",()=>{
+    const s=triangular();s.production.defaultPriceList={code:"WOOLY-DEFAULT",currency:"USD"};
+    expect(prices(s)[0].reasons).toContain("PRICE_LIST_UNVERIFIED");
+  });
+  it("preserves protected product conflicts after homologation",()=>{
+    const s=triangular();s.sheet.tabs[0].rows[0].code="CT-554";
+    s.test.products[0].code="CT-554";s.production.products[0].code="CT-554";
+    expect(prices(s)[0]).toMatchObject({status:"PROTECTED_CONFLICT",executable:false});
+  });
+  it("preserves duplicate identity quarantine after homologation",()=>{
+    const s=triangular();s.sheet.tabs[0].rows.push({...s.sheet.tabs[0].rows[0],rowNumber:3});
+    expect(prices(s)).toHaveLength(0);
+    expect(compareCommercial(s).find(r=>r.code==="A")?.reasons).toContain("IDENTITY_CONFLICT");
   });
 });

@@ -3,6 +3,13 @@ import { z } from "zod";
 export const MASTER_WORKBOOK = "1lcXoyQqN5bxsogVs8LYtvPJ2eQwf1MereI8ocPBOxX0";
 export const RECONCILIATION_CONTRACT = "commercial-reconciliation.v1";
 const brandIds = { test: "9c9db775-ad35-4f39-959c-d9c5ce9a123a", production: "0bf6aa4e-0c5b-4010-8f7c-f8f0df477c5f" } as const;
+// WOOLY-COMMERCIAL-SYNC-02C.4B: explicit read-only mapping; never infer equivalence from currency alone.
+const priceListMapping = Object.freeze({test:"WOOLY-PEN-TEST",production:"WOOLY-DEFAULT",currency:"PEN"});
+type ListIdentity = {code:string;currency:string}|null;
+function homologatedPriceLists(test:ListIdentity,production:ListIdentity):boolean {
+  return test?.code===priceListMapping.test && production?.code===priceListMapping.production &&
+    test.currency===priceListMapping.currency && production.currency===priceListMapping.currency;
+}
 const tier = z.object({ minimumQuantity: z.number().int().positive(), unitPrice: z.number().finite().nonnegative() });
 const product = z.object({ code: z.string().nullable(), name: z.string(), status: z.string(), category: z.object({code:z.string()}).nullable(), pricing:z.object({currency:z.string().nullable(),tiers:z.array(tier)}) });
 const environment = z.object({brandId:z.string(),capturedAt:z.string().datetime(),defaultPriceList:z.object({code:z.string().min(1),currency:z.string()}).nullable(),products:z.array(product)});
@@ -116,7 +123,7 @@ export function compareCommercial(input:TriangleSnapshot):CommercialRow[]{
     for(const field of ["name","description","barcode","sunatCode"] as const)add(code,category,"PRODUCT",field,source(field),val(y?.[field]),val(z?.[field]));
     const catValue=(v:typeof y)=>v?val(v.category?norm(v.category.name):null):absent;
     add(code,category,"CATEGORY","assignment",x?val(x.category):absent,catValue(y),catValue(z));
-    const listOk=!!s.test.defaultPriceList&&!!s.production.defaultPriceList&&s.test.defaultPriceList.code===s.production.defaultPriceList.code&&s.test.defaultPriceList.currency==="PEN"&&s.production.defaultPriceList.currency==="PEN";
+    const listOk=homologatedPriceLists(s.test.defaultPriceList,s.production.defaultPriceList);
     const priceIssues=(!listOk?["PRICE_LIST_UNVERIFIED"]:[]).concat([y,z].some(r=>r&&(new Set(r.pricing.tiers.map(t=>t.minimumQuantity)).size!==r.pricing.tiers.length||(r.pricing.tiers.length>0&&r.pricing.currency!=="PEN")))?["INVALID_PRICING"]:[],x&&new Set(x.prices.map(t=>t.minimumQuantity)).size!==x.prices.length?["SHEET_SCALE_DUPLICATE"]:[]);
     const quantities=[...new Set([...(x?.prices??[]),...(y?.pricing.tiers??[]),...(z?.pricing.tiers??[])].map(t=>t.minimumQuantity))].sort((a,b)=>a-b);
     for(const q of quantities)add(code,category,"PRICE",q+"u",x?tab?.priceScales.some(t=>t.minimumQuantity===q)?money(x.prices.find(t=>t.minimumQuantity===q)?.value):unrepresented:absent,money(y?.pricing.tiers.find(t=>t.minimumQuantity===q)?.unitPrice),money(z?.pricing.tiers.find(t=>t.minimumQuantity===q)?.unitPrice),priceIssues);

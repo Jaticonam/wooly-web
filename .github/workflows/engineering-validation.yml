@@ -77,6 +77,7 @@ jobs:
               'admin/ui/src/modules/integrations/components/CommercialPriceSyncPanel.test.tsx',
               'admin/ui/src/modules/integrations/pages/IntegrationsPage.tsx',
               'admin/ui/src/modules/integrations/pages/IntegrationsPage.test.tsx',
+              'scripts/vite/woolyAdminDevMount.ts',
           }
           raw = subprocess.check_output(['git','diff','--no-renames','--name-status','-z',base,'HEAD']).split(b'\0')
           if raw[-1] != b'':

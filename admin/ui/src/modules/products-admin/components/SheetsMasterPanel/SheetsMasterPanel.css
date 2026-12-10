@@ -179,3 +179,30 @@
     flex-grow: 1;
   }
 }
+
+.sheets-master-panel__exceptions {
+  border-color: #e7cba8;
+}
+.sheets-master-panel__exceptions > p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #52677c;
+}
+.sheets-master-panel__changes {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.sheets-master-panel__changes caption {
+  text-align: left;
+  font-weight: 600;
+}
+.sheets-master-panel__changes th,
+.sheets-master-panel__changes td {
+  padding: 6px;
+  vertical-align: top;
+  border-bottom: 1px solid #e2eaf0;
+}

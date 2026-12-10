@@ -34,6 +34,7 @@ const resultSchema = z.object({
     unchanged: z.number(),
     errors: z.number(),
     pending: z.number(),
+    suspended: z.number().int().nonnegative().optional(),
     deleted: z.number().int().nonnegative().optional(),
   }),
   rows: z.array(
@@ -43,6 +44,7 @@ const resultSchema = z.object({
       status: z.string(),
       code: z.string().nullable().optional(),
       message: z.string().optional(),
+      changes: z.array(z.object({ field: z.string(), from: z.string().nullable(), to: z.string().nullable() })).optional(),
     }),
   ),
 });
@@ -115,6 +117,8 @@ export default function SheetsMasterPanel({
     result.changeSetId.trim() !== "" &&
     result.fingerprint?.trim()
   );
+  const suspendedCount = result?.summary.suspended ?? result?.rows.filter(row => row.status === "SUSPENDIDO").length ?? 0;
+  const exceptions = result?.rows.filter(row => ["ERROR", "PENDIENTE", "SUSPENDIDO"].includes(row.status)) ?? [];
   const safeToApply = Boolean(safePreview && result?.applyAvailable === true &&
     result.summary.created + result.summary.updated > 0);
 
@@ -234,7 +238,7 @@ export default function SheetsMasterPanel({
         de Sheets se conservan en CORE.
       </p>
       <p>
-        Campos mínimos: Código, Nombre y Precio 1u.
+        Campos mínimos: Código, Nombre, Precio 1u y categoría activa homologada.
         Esta transferencia no escribe en Google Sheets ni publica productos. El documento debe coincidir con el Catálogo Maestro oficial configurado; no se admite una copia TEST.
       </p>      {workbookLink(input) ? (
         <p>
@@ -348,7 +352,7 @@ export default function SheetsMasterPanel({
             {receipt ? "Resultado" : "Vista previa"}: Creados:{" "}
             {result.summary.created} · Actualizados: {result.summary.updated} ·
             Sin cambios: {result.summary.unchanged} · Errores:{" "}
-            {result.summary.errors} · Pendientes: {result.summary.pending} ·{" "}
+            {result.summary.errors} · Pendientes: {result.summary.pending} · Suspendidos: {suspendedCount} ·{" "}
             {receipt ? "Eliminaciones" : "Eliminaciones"}:{" "}
             {result.summary.deleted ?? 0}
           </p>
@@ -373,14 +377,37 @@ export default function SheetsMasterPanel({
           {result.metadataWarning ? (
             <p role="alert">{result.metadataWarning}</p>
           ) : null}
+          {exceptions.length > 0 ? (
+            <details className="sheets-master-panel__details sheets-master-panel__exceptions" open>
+              <summary>Excepciones comerciales ({exceptions.length} filas)</summary>
+              <p>Estas filas no se importan. Revisa sus datos en el catálogo maestro y solicita una nueva vista previa.</p>
+              <ul>
+                {exceptions.map(row => (
+                  <li key={row.gid + ":" + row.rowNumber}>
+                    <strong>{row.status}</strong> — {row.code || "Sin código"} — Pestaña {row.gid}, fila {row.rowNumber}
+                    {row.message ? " — " + row.message : ""}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           <details className="sheets-master-panel__details">
             <summary>Revisar resultados por fila</summary>
             <ul>
-              {result.rows.map((row) => (
+              {result.rows.filter(row => !["ERROR", "PENDIENTE", "SUSPENDIDO"].includes(row.status)).map((row) => (
                 <li key={row.gid + ":" + row.rowNumber}>
                   Pestaña {row.gid}, fila {row.rowNumber}: {row.status}
                   {row.code ? " — " + row.code : ""}
                   {row.message ? " — " + row.message : ""}
+                  {row.changes?.length ? (
+                    <table className="sheets-master-panel__changes">
+                      <caption>{receipt ? "Cambios aplicados" : "Cambios previstos"}</caption>
+                      <thead><tr><th scope="col">Campo</th><th scope="col">CORE anterior</th><th scope="col">{receipt ? "CORE actualizado" : "Sheets / objetivo"}</th></tr></thead>
+                      <tbody>{row.changes.map((change, index) => (
+                        <tr key={change.field + ":" + index}><td>{change.field}</td><td>{change.from ?? "—"}</td><td>{change.to ?? "—"}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  ) : null}
                 </li>
               ))}
             </ul>

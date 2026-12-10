@@ -71,6 +71,12 @@ jobs:
               'admin/ui/src/modules/products-admin/components/SheetsMasterPanel/SheetsMasterPanel.css',
               'admin/ui/src/modules/products-admin/components/SheetsMasterPanel/SheetsMasterPanel.test.tsx',
               'admin/ui/src/modules/products-admin/components/SheetsMasterPanel/SheetsMasterPanel.tsx',
+              'admin/ui/src/modules/integrations/components/CommercialPriceSyncPanel.tsx',
+              'admin/ui/src/modules/integrations/services/CommercialReconciliationService.ts',
+              'admin/ui/src/modules/integrations/services/CommercialReconciliationService.test.ts',
+              'admin/ui/src/modules/integrations/components/CommercialPriceSyncPanel.test.tsx',
+              'admin/ui/src/modules/integrations/pages/IntegrationsPage.tsx',
+              'admin/ui/src/modules/integrations/pages/IntegrationsPage.test.tsx',
           }
           raw = subprocess.check_output(['git','diff','--no-renames','--name-status','-z',base,'HEAD']).split(b'\0')
           if raw[-1] != b'':

@@ -74,7 +74,7 @@ const categories=["flores","peluches","papeles","cajas","cintas","globos","acces
 const cat=z.enum(categories);
 const sheetRow=z.object({gid:z.number().int(),rowNumber:z.number().int().min(2),category:cat,code:z.string().nullable(),rawCode:cell,name:cell,description:cell,barcode:cell,sunatCode:cell,prices:z.array(z.object({minimumQuantity:z.number().int().positive(),value:cell})),offer:cell,inventory:z.array(z.object({header:z.string(),value:cell})),priority:cell,badges:cell,duplicateCode:z.boolean(),identityConflict:z.boolean(),issues:z.array(z.string())});
 const sheetTab=z.object({gid:z.number().int(),title:z.string(),category:cat,priceScales:z.array(z.object({minimumQuantity:z.number().int().positive(),header:z.string()})),commercialColumns:z.object({description:z.boolean(),barcode:z.boolean(),sunatCode:z.boolean()}),offerColumnPresent:z.boolean(),inventoryColumns:z.array(z.string()),rows:z.array(sheetRow)});
-const extendedProduct=product.extend({description:z.string().nullable(),barcode:z.string().nullable(),sunatCode:z.string().nullable(),category:z.object({code:z.string(),name:z.string()}).nullable(),offer:z.object({unitPrice:z.number(),startsAt:z.string().nullable(),endsAt:z.string().nullable(),status:z.string()}).nullable(),merchandising:z.object({priority:z.number(),badges:z.array(z.object({code:z.string(),label:z.string().nullable(),active:z.boolean()}))}).nullable(),inventory:z.object({tracked:z.boolean().nullable(),availabilityOverride:z.string().nullable(),balances:z.array(z.object({locationCode:z.string(),locationName:z.string(),onHand:z.number(),reserved:z.number(),available:z.number()}))})});
+const extendedProduct=product.extend({id:z.string().uuid().optional(),updatedAt:z.string().datetime().optional(),description:z.string().nullable(),barcode:z.string().nullable(),sunatCode:z.string().nullable(),category:z.object({code:z.string(),name:z.string()}).nullable(),offer:z.object({unitPrice:z.number(),startsAt:z.string().nullable(),endsAt:z.string().nullable(),status:z.string()}).nullable(),merchandising:z.object({priority:z.number(),badges:z.array(z.object({code:z.string(),label:z.string().nullable(),active:z.boolean()}))}).nullable(),inventory:z.object({tracked:z.boolean().nullable(),availabilityOverride:z.string().nullable(),balances:z.array(z.object({locationCode:z.string(),locationName:z.string(),onHand:z.number(),reserved:z.number(),available:z.number()}))})});
 const extendedEnv=environment.extend({products:z.array(extendedProduct),categories:z.array(z.object({code:z.string(),name:z.string(),slug:z.string(),status:z.string()})),badgeDefinitions:z.array(z.object({code:z.string(),label:z.string(),status:z.string()}))});
 export const triangleSchema=z.object({success:z.literal(true),contract:z.literal("wooly-commercial-triangle.read.v1"),readOnly:z.literal(true),writeAuthorized:z.literal(false),brand:z.literal("WOOLY"),test:extendedEnv,production:extendedEnv,sheet:z.object({contract:z.literal("wooly-commercial-source.v1"),mode:z.literal("READ_ONLY"),writeAuthorized:z.literal(false),applyAvailable:z.literal(false),brand:z.object({id:z.literal(brandIds.test),slug:z.literal("wooly")}),source:z.object({kind:z.literal("GOOGLE_SHEETS_ORIGINAL"),environment:z.literal("test"),reference:z.string().regex(/^[a-f0-9]{64}$/)}),capturedAt:z.string().datetime(),integrity:z.object({algorithm:z.literal("SHA-256"),scope:z.string(),fingerprint:z.string().regex(/^[a-f0-9]{64}$/)}),tabs:z.array(sheetTab).length(9)})}).superRefine((v,ctx)=>{
   const fail=(message:string)=>ctx.addIssue({code:"custom",message});
@@ -171,4 +171,65 @@ export function validateCommercialSheetSource(sheet: Record<string, unknown>, br
       digest(payload) !== proof.data.fingerprint) {
     throw new Error("CORE_SHEET_INTEGRITY_INVALID");
   }
+}
+
+/** 02D: deterministic, non-executable price recovery projection. */
+const recoveryExcluded = new Set(["LFR164-1","TRV001"]);
+export function projectRecovery(input:TriangleSnapshot) {
+  const s=triangleSchema.parse(input);
+  if(!homologatedPriceLists(s.test.defaultPriceList,s.production.defaultPriceList)) throw new Error("PRICE_LIST_UNVERIFIED");
+  const source=s.sheet.tabs.flatMap(t=>t.rows);
+  const rows=compareCommercial(s);
+  const exclusions:{code:string;field:string;reasons:string[]}[]=[];
+  const items:{code:string;category:string;productId:string;minimumQuantity:number;unitPriceMinor:number;currency:"PEN";source:{gid:number;rowNumber:number;sheetPrice:number;testPrice:number};destination:{updatedAt:string;status:string;existingTiers:{minimumQuantity:number;unitPrice:number}[];scaleMustBeAbsent:true};executable:false}[]=[];
+  for(const r of rows) {
+    if(r.domain==="PRODUCT"&&r.field==="identity") {
+      exclusions.push({code:r.code,field:r.field,reasons:r.reasons});continue;
+    }
+    if(r.domain!=="PRICE"||r.status==="MATCH")continue;
+    const reasons=[...r.reasons];
+    const a=source.filter(x=>x.code===r.code),b=s.test.products.filter(x=>x.code===r.code),c=s.production.products.filter(x=>x.code===r.code);
+    if(r.status!=="MISSING_IN_PRODUCTION")reasons.push(r.status);
+    if(r.sheet.state!=="PRESENT"||r.test.state!=="PRESENT"||r.production.state!=="ABSENT"||typeof r.sheet.value!=="number"||r.sheet.value<=0||r.sheet.value!==r.test.value||!validMoney(r.sheet.value))reasons.push("SOURCE_PRICE_NOT_CONFIRMED");
+    if(protectedCodes.has(r.code))reasons.push("PROTECTED_PRODUCT");
+    if(recoveryExcluded.has(r.code))reasons.push("EXPLICIT_QUARANTINE");
+    if(a.length!==1||b.length!==1||c.length!==1)reasons.push("IDENTITY_NOT_UNIQUE");
+    const x=a[0],y=b[0],z=c[0];
+    if(x?.identityConflict||x?.duplicateCode||x?.issues.length)reasons.push("SOURCE_IDENTITY_CONFLICT");
+    if(!x||!y?.category||!z?.category||norm(x.category)!==norm(y.category.name)||norm(x.category)!==norm(z.category.name))reasons.push("CATEGORY_MISMATCH");
+    if(y?.status==="ARCHIVED"||z?.status==="ARCHIVED")reasons.push("ARCHIVED_PRODUCT");
+    for(const field of ["barcode","sunatCode"] as const) {
+      const values=[x?.[field],y?.[field],z?.[field]].filter(v=>v!=null&&v!=="").map(v=>String(v).trim());
+      if(new Set(values).size>1)reasons.push(field.toUpperCase()+"_MISMATCH");
+    }
+    if(!z?.id||!z.updatedAt||s.production.products.filter(p=>p.id===z.id).length!==1)reasons.push("DESTINATION_ID_UNVERIFIED");
+    const q=/^\d+u$/.test(r.field)?Number(r.field.slice(0,-1)):NaN;
+    if(!Number.isSafeInteger(q)||q<=0||z?.pricing.tiers.some(t=>t.minimumQuantity===q))reasons.push("DESTINATION_SCALE_UNVERIFIED");
+    if(reasons.length){exclusions.push({code:r.code,field:r.field,reasons:[...new Set(reasons)]});continue;}
+    if(!x||!y||!z?.id||!z.updatedAt||typeof r.sheet.value!=="number")throw new Error("RECOVERY_INVARIANT");
+    items.push({code:r.code,category:r.category,productId:z.id,minimumQuantity:q,unitPriceMinor:cents(r.sheet.value),currency:"PEN",source:{gid:x.gid,rowNumber:x.rowNumber,sheetPrice:r.sheet.value,testPrice:Number(r.test.value)},destination:{updatedAt:z.updatedAt,status:z.status,existingTiers:[...z.pricing.tiers].sort((a,b)=>a.minimumQuantity-b.minimumQuantity),scaleMustBeAbsent:true},executable:false});
+  }
+  items.sort((a,b)=>a.code<b.code?-1:a.code>b.code?1:a.minimumQuantity-b.minimumQuantity);
+  const keys=items.map(i=>JSON.stringify([i.productId,i.minimumQuantity]));
+  if(new Set(keys).size!==keys.length)throw new Error("DUPLICATE_RECOVERY_OPERATION");
+  const products=new Set(items.map(i=>i.code));
+  const priced=new Set(s.production.products.filter(p=>p.pricing.tiers.length).map(p=>p.code));
+  const tiers=s.production.products.reduce((n,p)=>n+p.pricing.tiers.length,0);
+  return {contract:"wooly-price-recovery.preview.v1",mode:"READ_ONLY",policy:"DENY_ONLY",applicable:false,writeAuthorized:false,writesExecuted:0,destination:{environment:"production",brandId:s.production.brandId,priceList:priceListMapping.production,currency:"PEN"},summary:{products:products.size,scales:items.length,unitScales:items.filter(i=>i.minimumQuantity===1).length,wholesaleScales:items.filter(i=>i.minimumQuantity>1).length,excludedComparisons:exclusions.length},simulation:{totalProducts:s.production.products.length,currentPricedProducts:priced.size,projectedPricedProducts:new Set([...priced,...products]).size,currentTiers:tiers,projectedTiers:tiers+items.length},items,exclusions};
+}
+export type RecoveryProjection=ReturnType<typeof projectRecovery>;
+type Digest=(text:string)=>Promise<string>;
+export const browserSha256:Digest=async text=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text)))).map(b=>b.toString(16).padStart(2,"0")).join("");
+export async function buildRecoveryPreview(input:TriangleSnapshot,digest:Digest=browserSha256){
+  const s=triangleSchema.parse(input);
+  const projection=projectRecovery(s);
+  // Snapshot timestamps are excluded from the content identity; any projected source data change invalidates it.
+  const sources={sheet:s.sheet.integrity.fingerprint,test:await digest(JSON.stringify({brandId:s.test.brandId,defaultPriceList:s.test.defaultPriceList,products:s.test.products,categories:s.test.categories,badgeDefinitions:s.test.badgeDefinitions})),production:await digest(JSON.stringify({brandId:s.production.brandId,defaultPriceList:s.production.defaultPriceList,products:s.production.products,categories:s.production.categories,badgeDefinitions:s.production.badgeDefinitions}))};
+  const payload={...projection,sources};
+  return {...payload,integrity:{algorithm:"SHA-256",fingerprint:await digest(JSON.stringify(payload))}};
+}
+export type RecoveryPreview=Awaited<ReturnType<typeof buildRecoveryPreview>>;
+export async function revalidateRecoveryPreview(previous:RecoveryPreview,fresh:TriangleSnapshot,digest:Digest=browserSha256){
+  const current=await buildRecoveryPreview(fresh,digest);
+  return current.integrity.fingerprint===previous.integrity.fingerprint;
 }

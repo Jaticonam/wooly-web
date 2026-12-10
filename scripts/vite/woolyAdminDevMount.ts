@@ -136,6 +136,7 @@ async function readPriceBrand(origin: string, brandId: string, headers: Record<s
 }
 
 const commercialProduct = priceProduct.extend({
+  id:z.string().uuid().optional(),updatedAt:z.string().datetime().optional(),
   description:z.string().nullable(),barcode:z.string().nullable(),sunatCode:z.string().nullable(),
   category:z.object({code:z.string(),name:z.string()}).nullable(),
   offer:z.object({unitPrice:z.number(),startsAt:z.string().nullable(),endsAt:z.string().nullable(),status:z.string()}).nullable(),

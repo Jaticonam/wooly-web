@@ -16,7 +16,7 @@ describe("commercial price reconciliation",()=>{
   it("produces non executable review and excludes unknown keys",()=>{const s=fixture([row("A",[[1,2]])],[row("A",[])]);const r=reviewReport(s,[comparePrices(s)[0].key,"unknown"]);expect(r).toMatchObject({writeAuthorized:false,applicable:false,writesExecuted:0,masterSheetStatus:"NOT_EVALUATED"});expect(r.items).toHaveLength(1);expect(r.items[0].executable).toBe(false);});
 });
 
-import { compareCommercial, triangleSchema, commercialReport, type TriangleSnapshot } from "./CommercialReconciliationService";
+import { compareCommercial, triangleSchema, commercialReport, projectRecovery, buildRecoveryPreview, revalidateRecoveryPreview, type TriangleSnapshot } from "./CommercialReconciliationService";
 function triangular():TriangleSnapshot{
   const cats=["flores","peluches","papeles","cajas","cintas","globos","accesorios","llaveros","hotwheels"] as const;
   const base=fixture([row("A",[[1,5]])],[row("A",[])]);
@@ -109,5 +109,42 @@ describe("WOOLY explicit read-only price-list homologation", () => {
     const s=triangular();s.sheet.tabs[0].rows.push({...s.sheet.tabs[0].rows[0],rowNumber:3});
     expect(prices(s)).toHaveLength(0);
     expect(compareCommercial(s).find(r=>r.code==="A")?.reasons).toContain("IDENTITY_CONFLICT");
+  });
+});
+
+describe("02D price recovery preview",()=>{
+  const digest=async (value:string)=>createHash("sha256").update(value).digest("hex");
+  function recoveryFixture(){
+    const s=triangular();
+    s.production.products[0].id="123e4567-e89b-42d3-a456-426614174000";
+    s.production.products[0].updatedAt="2026-12-10T00:00:00Z";
+    return s;
+  }
+  it("binds recovery to production identity and simulates without writing",async()=>{
+    const p=await buildRecoveryPreview(recoveryFixture(),digest);
+    expect(p.summary).toMatchObject({products:1,scales:1,unitScales:1,wholesaleScales:0});
+    expect(p.items[0]).toMatchObject({productId:"123e4567-e89b-42d3-a456-426614174000",unitPriceMinor:500,executable:false});
+    expect(p.simulation).toMatchObject({currentPricedProducts:0,projectedPricedProducts:1,currentTiers:0,projectedTiers:1});
+    expect(p).toMatchObject({applicable:false,writeAuthorized:false,writesExecuted:0});
+  });
+  it("excludes unverified destination identity",()=>expect(projectRecovery(triangular()).items).toHaveLength(0));
+  it("excludes destination barcode mismatch",()=>{
+    const s=recoveryFixture();s.sheet.tabs[0].rows[0].barcode="A";s.production.products[0].barcode="B";
+    expect(projectRecovery(s).exclusions.some(e=>e.reasons.includes("BARCODE_MISMATCH"))).toBe(true);
+    expect(projectRecovery(s).items).toHaveLength(0);
+  });
+  it("never overwrites an existing scale",()=>{
+    const s=recoveryFixture();s.production.products[0].pricing={currency:"PEN",tiers:[{minimumQuantity:1,unitPrice:6}]};
+    expect(projectRecovery(s).items).toHaveLength(0);
+  });
+  it("invalidates changed source content",async()=>{
+    const s=recoveryFixture();const p=await buildRecoveryPreview(s,digest);
+    expect(await revalidateRecoveryPreview(p,s,digest)).toBe(true);
+    s.production.products[0].updatedAt="2026-12-10T01:00:00Z";
+    expect(await revalidateRecoveryPreview(p,s,digest)).toBe(false);
+  });
+  it("excludes the explicitly quarantined codes",()=>{
+    const s=recoveryFixture();s.sheet.tabs[0].rows[0].code="TRV001";s.test.products[0].code="TRV001";s.production.products[0].code="TRV001";
+    expect(projectRecovery(s).items).toHaveLength(0);
   });
 });

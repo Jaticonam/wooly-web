@@ -214,7 +214,8 @@ function validateDirectDiff(result:z.infer<typeof bulkPreviewResponse>,plan:Retu
   if(result.changeSet.brandId!==plan.dataset.brandId||actual.length!==expected.size||new Set(actual.map(p=>p.productId)).size!==expected.size||actual.some(p=>!expected.has(p.productId)||p.status!=="UPDATE"||p.units.filter(u=>u.status==="UPDATE").length!==1||!p.units.some(u=>u.status==="UPDATE"&&u.section==="pricing")))throw new CoreSyncReadError(409,"CORE_BULK_DIFF_UNEXPECTED");
 }
 
-function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
+// Exported for the existing isolated integration suite; runtime registration is unchanged.
+export function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
   let applying = false;
   let directPlan: {id:string;session:string;expires:number;selection:string[];fingerprint:string;changeSetId:string;plan:ReturnType<typeof buildDirectPriceDataset>}|undefined;
   const prodWriteKey = process.env.WOOLY_CORE_PROD_WRITE_KEY?.trim() ||

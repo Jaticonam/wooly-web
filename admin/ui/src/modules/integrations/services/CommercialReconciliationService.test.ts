@@ -214,6 +214,9 @@ describe("DIRECT-01B canonical direct prices",()=>{
 
 import { vi, afterEach } from "vitest";
 import { Readable } from "node:stream";
+// Exercise the real middleware, not Vite's Node-only server bootstrap in JSDOM.
+vi.mock("vite",()=>({createServer:vi.fn(),loadEnv:vi.fn(()=>({}))}));
+vi.mock("../../../../../../scripts/vite/woolyViteShared",()=>({REPO_ROOT:process.cwd()}));
 import { coreSyncReadMiddleware } from "../../../../../../scripts/vite/woolyAdminDevMount";
 type LocalHandler=ReturnType<typeof coreSyncReadMiddleware>;
 const localRequest=(handler:LocalHandler,route:string,method:"GET"|"POST",body?:unknown,origin="http://localhost:8000")=>new Promise<{status:number;body:any}>((resolve,reject)=>{

@@ -1,6 +1,6 @@
 import { useMemo,useState,useRef } from "react";
 import { z } from "zod";
-import { compareCommercial,readCommercialSnapshot,commercialReport,buildRecoveryPreview,revalidateRecoveryPreview,type RecoveryPreview,type TriangleSnapshot,readDirectSnapshot,compareDirectPrices,buildDirectPriceDataset,type DirectSnapshot,type DirectPriceRow } from "../services/CommercialReconciliationService";
+import { compareCommercial,readCommercialSnapshot,commercialReport,buildRecoveryPreview,revalidateRecoveryPreview,type RecoveryPreview,type TriangleSnapshot,readDirectSnapshot,compareDirectPrices,buildDirectPriceDataset,type DirectSnapshot } from "../services/CommercialReconciliationService";
 
 const directPreviewSchema=z.object({success:z.literal(true),writeAuthorized:z.literal(true),planId:z.string().uuid(),changeSetId:z.string().uuid(),expiresAt:z.string().datetime(),rows:z.array(z.object({key:z.string(),code:z.string(),productId:z.string().uuid(),category:z.string(),quantity:z.number().int().positive(),test:z.number(),production:z.null(),status:z.literal("ADD"),reason:z.string()})),summary:z.object({products:z.number().int().positive(),scales:z.number().int().positive()})});
 const directReceiptSchema=z.object({success:z.literal(true),verified:z.literal(true),receipt:z.object({applicationId:z.string().uuid(),changeSetId:z.string().uuid(),appliedUnits:z.number().int().nonnegative()}),summary:z.object({products:z.number().int().positive(),scales:z.number().int().positive()})});

@@ -2,6 +2,17 @@ import { useMemo,useState,useRef } from "react";
 import { z } from "zod";
 import { compareCommercial,readCommercialSnapshot,commercialReport,buildRecoveryPreview,revalidateRecoveryPreview,type RecoveryPreview,type TriangleSnapshot,readDirectSnapshot,compareDirectPrices,buildDirectPriceDataset,type DirectSnapshot } from "../services/CommercialReconciliationService";
 
+// Shared visual styles for this panel; no changes to sync operations.
+const buttonBase = "inline-flex min-h-9 items-center justify-center rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400";
+const primaryButton = buttonBase + " border-teal-700 bg-teal-700 text-white enabled:hover:bg-teal-800";
+const secondaryButton = buttonBase + " border-slate-300 bg-white text-slate-700 enabled:hover:bg-slate-50";
+const productionButton = buttonBase + " border-emerald-700 bg-emerald-700 text-white enabled:hover:bg-emerald-800";
+const fieldClass = "min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-teal-700 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400";
+const labelClass = "flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-700";
+const tableClass = "w-full border-collapse text-left text-sm [&_th]:sticky [&_th]:top-0 [&_th]:bg-slate-100 [&_th]:px-3 [&_th]:py-2 [&_th]:font-semibold [&_td]:border-b [&_td]:border-slate-200 [&_td]:px-3 [&_td]:py-2 [&_tbody_tr:hover]:bg-slate-50";
+const tableFrame = "max-h-96 overflow-auto rounded-md border border-slate-200";
+const statusClass = "break-words rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700";
+
 const directPreviewSchema=z.object({success:z.literal(true),writeAuthorized:z.literal(true),planId:z.string().uuid(),changeSetId:z.string().uuid(),expiresAt:z.string().datetime(),rows:z.array(z.object({key:z.string(),code:z.string(),productId:z.string().uuid(),category:z.string(),quantity:z.number().int().positive(),test:z.number(),production:z.null(),status:z.literal("ADD"),reason:z.string()})),summary:z.object({products:z.number().int().positive(),scales:z.number().int().positive()})});
 const directReceiptSchema=z.object({success:z.literal(true),verified:z.literal(true),receipt:z.object({applicationId:z.string().uuid(),changeSetId:z.string().uuid(),appliedUnits:z.number().int().nonnegative()}),summary:z.object({products:z.number().int().positive(),scales:z.number().int().positive()})});
 const historySchema=z.object({contract:z.literal("wooly-price-recovery.preview.v1"),destination:z.object({brandId:z.literal("0bf6aa4e-0c5b-4010-8f7c-f8f0df477c5f"),priceList:z.literal("WOOLY-DEFAULT"),currency:z.literal("PEN")}),items:z.array(z.object({code:z.string(),productId:z.string().uuid(),minimumQuantity:z.number().int().positive(),unitPriceMinor:z.number().int().positive()})).length(450)});
@@ -71,30 +82,30 @@ function DirectCommercialControls(){
   }
   const showPrice=(v:number|null)=>v===null?"Sin escala":v.toFixed(2);
   const chosen=rows.filter(r=>selected.includes(r.key));
-  return <section aria-label="Sincronización directa CORE" className="space-y-3 rounded border border-slate-200 p-3">
-    <h4 className="font-semibold">Sincronización directa CORE TEST → PRODUCCIÓN</h4>
-    <p>Precios PEN · Bulk V2 · Sin Google Sheets · Solo altas de precios sin estado productivo previo</p>
-    <button type="button" disabled={busy} onClick={()=>void inspect()}>Consultar TEST y PRODUCCIÓN</button>
-    {message?<p role="status">{message}</p>:null}
-    {direct?<><p>{direct.test.catalog.products.length} productos TEST · {direct.production.catalog.products.length} productos PROD · {rows.filter(r=>r.status==="ADD").length} escalas candidatas</p>
-      <label>Buscar código directo <input disabled={busy} value={query} onChange={e=>setQuery(e.target.value)}/></label>
-      <label>Categoría directa <select disabled={busy} value={category} onChange={e=>setCategory(e.target.value)}><option value="">Todas</option>{[...new Set(rows.map(r=>r.category).filter(Boolean))].sort().map(v=><option key={v}>{v}</option>)}</select></label>
-      <label>Estado directo <select disabled={busy} value={status} onChange={e=>setStatus(e.target.value)}>{["ADD","MATCH","PROTECTED","BLOCKED","PRODUCTION_ONLY",""].map(v=><option key={v} value={v}>{v||"Todos"}</option>)}</select></label>
-      <label className="block">Revalidar lote histórico 151/450 <input type="file" accept=".json,application/json" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void prioritize(f);}}/></label>
-      <button type="button" disabled={busy||!visible.some(r=>r.status==="ADD")} onClick={()=>selection([...new Set([...selected,...visible.filter(r=>r.status==="ADD").map(r=>r.key)])])}>Seleccionar escalas elegibles visibles</button>
-      <button type="button" disabled={busy} onClick={()=>selection([])}>Limpiar selección directa</button>
-      <div className="overflow-auto"><table><thead><tr>{["Seleccionar","Código","Categoría","Cantidad","TEST PEN","PROD PEN","Estado"].map(v=><th key={v} scope="col">{v}</th>)}</tr></thead><tbody>
-      {visible.map(r=><tr key={r.key}><td><input type="checkbox" aria-label={"Seleccionar escala "+r.code+" "+r.quantity} checked={selected.includes(r.key)} disabled={busy||r.status!=="ADD"} onChange={e=>selection(e.target.checked?[...selected,r.key]:selected.filter(k=>k!==r.key))}/></td><td>{r.code}</td><td>{r.category}</td><td>{r.quantity}</td><td>{showPrice(r.test)}</td><td>{showPrice(r.production)}</td><td>{r.status} {r.reason}</td></tr>)}
+  return <section aria-label="Sincronización directa CORE" className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
+    <h4 className="font-semibold text-slate-900">Sincronización directa CORE TEST → PRODUCCIÓN</h4>
+    <p className="text-sm text-slate-600">Precios PEN · Bulk V2 · Sin Google Sheets · Solo altas de precios sin estado productivo previo</p>
+    <button type="button" className={primaryButton} disabled={busy} onClick={()=>void inspect()}>Consultar TEST y PRODUCCIÓN</button>
+    {message?<p role="status" className={statusClass}>{message}</p>:null}
+    {direct?<><p className={statusClass}>{direct.test.catalog.products.length} productos TEST · {direct.production.catalog.products.length} productos PROD · {rows.filter(r=>r.status==="ADD").length} escalas candidatas</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><label className={labelClass}>Buscar código directo <input className={fieldClass} disabled={busy} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      <label className={labelClass}>Categoría directa <select className={fieldClass} disabled={busy} value={category} onChange={e=>setCategory(e.target.value)}><option value="">Todas</option>{[...new Set(rows.map(r=>r.category).filter(Boolean))].sort().map(v=><option key={v}>{v}</option>)}</select></label>
+      <label className={labelClass}>Estado directo <select className={fieldClass} disabled={busy} value={status} onChange={e=>setStatus(e.target.value)}>{["ADD","MATCH","PROTECTED","BLOCKED","PRODUCTION_ONLY",""].map(v=><option key={v} value={v}>{v||"Todos"}</option>)}</select></label></div>
+      <label className={labelClass}>Revalidar lote histórico 151/450 <input className={fieldClass + " file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-3 file:py-1"} type="file" accept=".json,application/json" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void prioritize(f);}}/></label>
+      <div className="flex flex-wrap gap-2"><button type="button" className={secondaryButton} disabled={busy||!visible.some(r=>r.status==="ADD")} onClick={()=>selection([...new Set([...selected,...visible.filter(r=>r.status==="ADD").map(r=>r.key)])])}>Seleccionar escalas elegibles visibles</button>
+      <button type="button" className={secondaryButton} disabled={busy} onClick={()=>selection([])}>Limpiar selección directa</button></div>
+      <div className={tableFrame}><table className={tableClass}><thead><tr>{["Seleccionar","Código","Categoría","Cantidad","TEST PEN","PROD PEN","Estado"].map(v=><th key={v} scope="col">{v}</th>)}</tr></thead><tbody>
+      {visible.map(r=><tr key={r.key}><td><input type="checkbox" className="accent-teal-700" aria-label={"Seleccionar escala "+r.code+" "+r.quantity} checked={selected.includes(r.key)} disabled={busy||r.status!=="ADD"} onChange={e=>selection(e.target.checked?[...selected,r.key]:selected.filter(k=>k!==r.key))}/></td><td>{r.code}</td><td>{r.category}</td><td>{r.quantity}</td><td>{showPrice(r.test)}</td><td>{showPrice(r.production)}</td><td>{r.status} {r.reason}</td></tr>)}
       </tbody></table></div>
-      <p>Selección: {new Set(chosen.map(r=>r.productId)).size} productos / {chosen.length} escalas</p>
-      <button type="button" disabled={busy||!selected.length} onClick={()=>void preview()}>Validar lote en CORE</button>
+      <p className={statusClass}>Selección: {new Set(chosen.map(r=>r.productId)).size} productos / {chosen.length} escalas</p>
+      <button type="button" className={primaryButton} disabled={busy||!selected.length} onClick={()=>void preview()}>Validar lote en CORE</button>
     </>:null}
-    {plan?<div className="space-y-2 border-t pt-3"><p>ChangeSet: {plan.changeSetId} · {plan.summary.products} productos / {plan.summary.scales} escalas · Vigente hasta {new Date(plan.expiresAt).toLocaleTimeString()}</p>
-      <div className="overflow-auto"><table><thead><tr><th>Código</th><th>Cantidad</th><th>Nuevo precio PEN</th></tr></thead><tbody>{plan.rows.map(r=><tr key={r.key}><td>{r.code}</td><td>{r.quantity}</td><td>{showPrice(r.test)}</td></tr>)}</tbody></table></div>
-      <label><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> Confirmo exclusivamente las escalas mostradas para CORE PRODUCCIÓN.</label>
+    {plan?<div className="space-y-3 rounded-md border border-emerald-200 bg-emerald-50/40 p-3"><p className="break-words text-sm text-slate-700">ChangeSet: {plan.changeSetId} · {plan.summary.products} productos / {plan.summary.scales} escalas · Vigente hasta {new Date(plan.expiresAt).toLocaleTimeString()}</p>
+      <div className={tableFrame}><table className={tableClass}><thead><tr><th>Código</th><th>Cantidad</th><th>Nuevo precio PEN</th></tr></thead><tbody>{plan.rows.map(r=><tr key={r.key}><td>{r.code}</td><td>{r.quantity}</td><td>{showPrice(r.test)}</td></tr>)}</tbody></table></div>
+      <label className="flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" className="mt-1 accent-teal-700" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> Confirmo exclusivamente las escalas mostradas para CORE PRODUCCIÓN.</label>
     </div>:null}
-    <button type="button" disabled={busy||!plan||!confirmed||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void apply()}>Aplicar lote directo a PRODUCCIÓN</button>
-    {receipt?<p role="status">Verificado: {receipt.summary.products} productos / {receipt.summary.scales} escalas. Aplicación {receipt.receipt.applicationId}</p>:null}
+    <div className="border-t border-slate-200 pt-3"><button type="button" className={productionButton} disabled={busy||!plan||!confirmed||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void apply()}>Aplicar lote directo a PRODUCCIÓN</button></div>
+    {receipt?<p role="status" className={statusClass}>Verificado: {receipt.summary.products} productos / {receipt.summary.scales} escalas. Aplicación {receipt.receipt.applicationId}</p>:null}
   </section>;
 }
 
@@ -127,30 +138,30 @@ export default function CommercialPriceSyncPanel(){
     const a=document.createElement("a");a.href=url;a.download="WOOLY-PRICE-RECOVERY-02D-PREVIEW.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   function select(keys:string[]){setSelected(keys);setPreview("");}
-  return <section aria-label="Sincronización comercial" className="mt-5 space-y-3 border-t border-slate-200 pt-4">
-    <h3 className="font-semibold">Sincronización comercial</h3><DirectCommercialControls/><h4 className="font-semibold">Revisión histórica (solo lectura)</h4><p>READ_ONLY · DENY_ONLY · Catálogo Maestro original · TEST · PRODUCCIÓN</p>
-    <button type="button" disabled={busy} onClick={()=>void inspect()}>{busy?"Consultando…":"Consultar las tres fuentes"}</button>
-    {error?<p role="alert">{error}</p>:null}
-    {snapshot?<><p role="status">{snapshot.sheet.tabs.length} pestañas · {snapshot.test.products.length} productos TEST · {snapshot.production.products.length} productos PROD · {rows.length} registros de revisión</p>
-    <label>Dominio <select value={domain} onChange={e=>setDomain(e.target.value)}><option value="">Todos</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-    <label>Buscar código <input value={query} onChange={e=>setQuery(e.target.value)}/></label>
-    <label>Categoría <select value={category} onChange={e=>setCategory(e.target.value)}><option value="">Todas</option>{[...new Set(rows.map(r=>r.category).filter(Boolean))].sort().map(v=><option key={v}>{v}</option>)}</select></label>
-    <label>Estado <select value={status} onChange={e=>setStatus(e.target.value)}><option value="">Todos</option>{[...new Set(rows.map(r=>r.status))].sort().map(v=><option key={v}>{v}</option>)}</select></label>
-    <button type="button" onClick={()=>select([...new Set([...selected,...visible.map(r=>r.key)])])}>Seleccionar visibles para revisión</button> <button type="button" onClick={()=>select([])}>Limpiar selección</button>
-    <div className="overflow-auto"><table><thead><tr>{["Revisión","Código","Dominio / campo","Sheet","TEST","PROD","Estado"].map(v=><th key={v} scope="col">{v}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.key}><td><input type="checkbox" aria-label={"Revisar "+r.code+" "+r.domain+" "+r.field} checked={selected.includes(r.key)} onChange={e=>select(e.target.checked?[...selected,r.key]:selected.filter(k=>k!==r.key))}/></td><td>{r.code}</td><td>{labels[r.domain]} / {r.field}</td>{[r.sheet,r.test,r.production].map((v,i)=><td key={i}>{v.state==="PRESENT"?JSON.stringify(v.value):v.state}</td>)}<td>{r.status} {r.reasons.join(", ")}</td></tr>)}</tbody></table></div>
-    <button type="button" disabled={!selected.length} onClick={()=>setPreview(JSON.stringify(commercialReport(snapshot,selected),null,2))}>Generar vista previa de revisión ({selected.length})</button>
-    {preview?<label>Reporte JSON de solo lectura<textarea readOnly rows={12} value={preview} className="block w-full"/></label>:null}</>:null}
-    <section aria-label="Recuperación productiva" className="space-y-2 border-t pt-4">
+  return <section aria-label="Sincronización comercial" className="mt-5 space-y-4 border-t border-slate-200 pt-4">
+    <h3 className="font-semibold">Sincronización comercial</h3><DirectCommercialControls/><h4 className="border-t border-slate-200 pt-4 font-semibold">Revisión histórica (solo lectura)</h4><p className="text-sm text-slate-600">READ_ONLY · DENY_ONLY · Catálogo Maestro original · TEST · PRODUCCIÓN</p>
+    <button type="button" className={secondaryButton} disabled={busy} onClick={()=>void inspect()}>{busy?"Consultando…":"Consultar las tres fuentes"}</button>
+    {error?<p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>:null}
+    {snapshot?<><p role="status" className={statusClass}>{snapshot.sheet.tabs.length} pestañas · {snapshot.test.products.length} productos TEST · {snapshot.production.products.length} productos PROD · {rows.length} registros de revisión</p>
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className={labelClass}>Dominio <select className={fieldClass} value={domain} onChange={e=>setDomain(e.target.value)}><option value="">Todos</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+    <label className={labelClass}>Buscar código <input className={fieldClass} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    <label className={labelClass}>Categoría <select className={fieldClass} value={category} onChange={e=>setCategory(e.target.value)}><option value="">Todas</option>{[...new Set(rows.map(r=>r.category).filter(Boolean))].sort().map(v=><option key={v}>{v}</option>)}</select></label>
+    <label className={labelClass}>Estado <select className={fieldClass} value={status} onChange={e=>setStatus(e.target.value)}><option value="">Todos</option>{[...new Set(rows.map(r=>r.status))].sort().map(v=><option key={v}>{v}</option>)}</select></label></div>
+    <div className="flex flex-wrap gap-2"><button type="button" className={secondaryButton} onClick={()=>select([...new Set([...selected,...visible.map(r=>r.key)])])}>Seleccionar visibles para revisión</button> <button type="button" className={secondaryButton} onClick={()=>select([])}>Limpiar selección</button></div>
+    <div className={tableFrame}><table className={tableClass}><thead><tr>{["Revisión","Código","Dominio / campo","Sheet","TEST","PROD","Estado"].map(v=><th key={v} scope="col">{v}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.key}><td><input type="checkbox" className="accent-teal-700" aria-label={"Revisar "+r.code+" "+r.domain+" "+r.field} checked={selected.includes(r.key)} onChange={e=>select(e.target.checked?[...selected,r.key]:selected.filter(k=>k!==r.key))}/></td><td>{r.code}</td><td>{labels[r.domain]} / {r.field}</td>{[r.sheet,r.test,r.production].map((v,i)=><td key={i}>{v.state==="PRESENT"?JSON.stringify(v.value):v.state}</td>)}<td>{r.status} {r.reasons.join(", ")}</td></tr>)}</tbody></table></div>
+    <button type="button" className={secondaryButton} disabled={!selected.length} onClick={()=>setPreview(JSON.stringify(commercialReport(snapshot,selected),null,2))}>Generar vista previa de revisión ({selected.length})</button>
+    {preview?<label>Reporte JSON de solo lectura<textarea readOnly rows={12} value={preview} className={fieldClass + " block w-full font-mono"}/></label>:null}</>:null}
+    <section aria-label="Recuperación productiva" className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
       <h4 className="font-semibold">Recuperación productiva — previsualización READ_ONLY</h4>
-      <button type="button" disabled={!snapshot||busy} onClick={()=>void generateRecovery()}>Generar lote de recuperación</button>
-      {recoveryState?<p role="status">{recoveryState}</p>:null}
+      <button type="button" className={secondaryButton} disabled={!snapshot||busy} onClick={()=>void generateRecovery()}>Generar lote de recuperación</button>
+      {recoveryState?<p role="status" className={statusClass}>{recoveryState}</p>:null}
       {recovery?<><p>Productos: {recovery.summary.products} · Escalas: {recovery.summary.scales} · Unitarias: {recovery.summary.unitScales} · Mayoristas: {recovery.summary.wholesaleScales}</p>
       <p>Productos con precios: {recovery.simulation.currentPricedProducts} → {recovery.simulation.projectedPricedProducts} de {recovery.simulation.totalProducts} · Escalas: {recovery.simulation.currentTiers} → {recovery.simulation.projectedTiers}</p>
       <p className="break-all">SHA-256: {recovery.integrity.fingerprint}</p>
-      <details><summary>Exclusiones ({recovery.exclusions.length})</summary><table><thead><tr><th>Código</th><th>Campo</th><th>Motivo</th></tr></thead><tbody>{recovery.exclusions.map((e,i)=><tr key={i}><td>{e.code}</td><td>{e.field}</td><td>{e.reasons.join(", ")}</td></tr>)}</tbody></table></details>
-      <button type="button" disabled={busy} onClick={()=>void verifyRecovery()}>Revalidar fuentes</button>
-      <button type="button" disabled={busy} onClick={downloadRecovery}>Descargar JSON de previsualización</button></>:null}
+      <details className="space-y-2"><summary className="cursor-pointer text-sm font-medium text-slate-700">Exclusiones ({recovery.exclusions.length})</summary><div className={tableFrame}><table className={tableClass}><thead><tr><th>Código</th><th>Campo</th><th>Motivo</th></tr></thead><tbody>{recovery.exclusions.map((e,i)=><tr key={i}><td>{e.code}</td><td>{e.field}</td><td>{e.reasons.join(", ")}</td></tr>)}</tbody></table></div></details>
+      <div className="flex flex-wrap gap-2"><button type="button" className={secondaryButton} disabled={busy} onClick={()=>void verifyRecovery()}>Revalidar fuentes</button>
+      <button type="button" className={secondaryButton} disabled={busy} onClick={downloadRecovery}>Descargar JSON de previsualización</button></div></>:null}
     </section>
-    <button type="button" disabled>Aplicar precios a PRODUCCIÓN</button>
+    <button type="button" className={productionButton} disabled>Aplicar precios a PRODUCCIÓN</button>
   </section>;
 }

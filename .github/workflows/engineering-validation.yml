@@ -1,6 +1,15 @@
 name: Wooly Engineering Validation V1
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'admin/ui/src/modules/integrations/components/CommercialPriceSyncPanel.tsx'
+      - 'admin/ui/src/modules/integrations/components/CommercialPriceSyncPanel.test.tsx'
+      - 'admin/ui/src/modules/integrations/services/CommercialReconciliationService.ts'
+      - 'admin/ui/src/modules/integrations/services/CommercialReconciliationService.test.ts'
+      - 'scripts/vite/woolyAdminDevMount.ts'
+      - '.github/workflows/engineering-validation.yml'
   workflow_dispatch:
     inputs:
       base_sha:
@@ -25,8 +34,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      BASE_SHA: ${{ inputs.base_sha }}
-      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      BASE_SHA: ${{ inputs.base_sha || github.sha }}
+      CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
+      SCOPE_BASE: ${{ github.event_name == 'push' && github.event.before || inputs.base_sha }}
+      TRIGGER_EVENT: ${{ github.event_name }}
       WORKFLOW_SHA: ${{ github.workflow_sha }}
       DISPATCH_SHA: ${{ github.sha }}
     steps:
@@ -36,14 +47,19 @@ jobs:
           set -euo pipefail
           [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$CANDIDATE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$SCOPE_BASE" =~ ^[a-f0-9]{40}$ ]]
           test "$BASE_SHA" = "$DISPATCH_SHA"
+          if [ "$TRIGGER_EVENT" = push ]; then
+            test "$CANDIDATE_SHA" = "$DISPATCH_SHA"
+            test "$SCOPE_BASE" != 0000000000000000000000000000000000000000
+          fi
           test "$RUNNER_ENVIRONMENT" = github-hosted
 
       - name: Checkout exact candidate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ inputs.candidate_sha }}
-          fetch-depth: 2
+          ref: ${{ inputs.candidate_sha || github.sha }}
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
           persist-credentials: false
           submodules: false
           lfs: false
@@ -56,10 +72,11 @@ jobs:
           if [ "$CANDIDATE_SHA" != "$BASE_SHA" ]; then
             test "$(git show -s --format=%P HEAD)" = "$BASE_SHA"
           fi
-          git diff --check "$BASE_SHA" HEAD
+          git merge-base --is-ancestor "$SCOPE_BASE" HEAD
+          git diff --check "$SCOPE_BASE" HEAD
           python3 - <<'PY'
           import os, subprocess
-          base = os.environ['BASE_SHA']
+          base = os.environ['SCOPE_BASE']
           allowed = {
               'admin/ui/src/modules/admin-auth/services/AdminAuthClient.ts',
               'admin/ui/src/modules/admin-auth/services/AdminAuthClient.spec.ts',
@@ -79,6 +96,8 @@ jobs:
               'admin/ui/src/modules/integrations/pages/IntegrationsPage.test.tsx',
               'scripts/vite/woolyAdminDevMount.ts',
           }
+          if os.environ['TRIGGER_EVENT'] == 'push':
+              allowed.add('.github/workflows/engineering-validation.yml')
           raw = subprocess.check_output(['git','diff','--no-renames','--name-status','-z',base,'HEAD']).split(b'\0')
           if raw[-1] != b'':
               raise SystemExit('INVALID_DIFF')

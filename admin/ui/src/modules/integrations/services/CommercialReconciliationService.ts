@@ -233,3 +233,71 @@ export async function revalidateRecoveryPreview(previous:RecoveryPreview,fresh:T
   const current=await buildRecoveryPreview(fresh,digest);
   return current.integrity.fingerprint===previous.integrity.fingerprint;
 }
+
+/** DIRECT-01B: canonical CORE working copies, no Google Sheets dependency. */
+const versionToken=z.string().regex(/^[a-f0-9]{64}$/);
+const canonicalPricing=z.object({baseVersionToken:versionToken,priceListId:z.string().uuid(),priceListCode:z.string(),currency:z.string(),value:z.object({tiers:z.array(tier),offer:z.object({unitPrice:z.number(),startsAt:z.string().nullable(),endsAt:z.string().nullable()}).nullable()}).nullable()}).strict();
+const canonicalSection=<T extends z.ZodTypeAny>(value:T)=>z.object({baseVersionToken:versionToken,value}).strict();
+const canonicalProduct=z.object({productId:z.string().uuid(),sku:z.string().nullable(),pricing:canonicalPricing,content:canonicalSection(z.object({name:z.string(),description:z.string().nullable()}).strict()),inventoryPolicy:canonicalSection(z.object({tracked:z.boolean(),availabilityOverride:z.string().nullable()}).strict().nullable()),inventoryBalances:z.array(z.object({locationId:z.string().uuid(),locationCode:z.string(),baseVersionToken:versionToken,value:z.object({onHand:z.number(),reserved:z.number()}).strict().nullable()}).strict()),merchandising:canonicalSection(z.object({priority:z.number(),manualBadgeCodes:z.array(z.string())}).strict().nullable())}).strict();
+export const canonicalBulkV2Schema=z.object({contractVersion:z.literal("catalog-bulk-edit.v2"),brandId:z.string().uuid(),exportedAt:z.string().datetime(),products:z.array(canonicalProduct)}).strict();
+const directEnv=z.object({catalog:extendedEnv,bulk:canonicalBulkV2Schema});
+export const directSnapshotSchema=z.object({success:z.literal(true),contract:z.literal("wooly-commercial-direct.v1"),test:directEnv,production:directEnv}).superRefine((s,ctx)=>{
+  for(const side of ["test","production"] as const){
+    const {catalog,bulk}=s[side];
+    const fail=(message:string)=>ctx.addIssue({code:"custom",message});
+    if(catalog.brandId!==brandIds[side]||bulk.brandId!==brandIds[side])fail("BRAND_MISMATCH");
+    if(catalog.defaultPriceList?.code!==priceListMapping[side]||catalog.defaultPriceList.currency!=="PEN")fail("PRICE_LIST_UNVERIFIED");
+    if(new Set(bulk.products.map(p=>p.productId)).size!==bulk.products.length||new Set(catalog.products.map(p=>p.id)).size!==catalog.products.length||catalog.products.some(p=>!p.id)||catalog.products.length!==bulk.products.length)fail("PRODUCT_IDENTITY_UNVERIFIED");
+    const listIds=new Set(bulk.products.map(p=>p.pricing.priceListId));
+    if(listIds.size!==1||bulk.products.some(p=>p.pricing.priceListCode!==priceListMapping[side]||p.pricing.currency!=="PEN"))fail("CANONICAL_PRICE_LIST_UNVERIFIED");
+    for(const p of catalog.products){
+      const b=bulk.products.find(x=>x.productId===p.id);
+      const a=p.pricing.tiers.map(t=>[t.minimumQuantity,t.unitPrice]).sort((x,y)=>x[0]-y[0]);
+      const t=(b?.pricing.value?.tiers??[]).map(x=>[x.minimumQuantity,x.unitPrice]).sort((x,y)=>x[0]-y[0]);
+      if(!b||JSON.stringify(a)!==JSON.stringify(t)||p.name!==b.content.value.name||p.description!==b.content.value.description)fail("CATALOG_CANONICAL_MISMATCH");
+    }
+  }
+});
+export type DirectSnapshot=z.infer<typeof directSnapshotSchema>;
+export type DirectPriceRow={key:string;code:string;productId:string;category:string;quantity:number;test:number|null;production:number|null;status:"MATCH"|"ADD"|"PROTECTED"|"BLOCKED"|"PRODUCTION_ONLY";reason:string};
+export function compareDirectPrices(input:DirectSnapshot):DirectPriceRow[]{
+  const s=directSnapshotSchema.parse(input),out:DirectPriceRow[]=[];
+  const a=s.test.catalog.products,b=s.production.catalog.products;
+  const codes=[...new Set([...a,...b].map(p=>p.code).filter(validCode))].sort();
+  for(const code of codes){
+    const source=a.filter(p=>p.code===code),dest=b.filter(p=>p.code===code);
+    const t=source[0],p=dest[0];
+    const pt=s.production.bulk.products.find(x=>x.productId===p?.id);
+    const collision=(rows:typeof a)=>rows.filter(x=>x.code&&identity(x.code)===identity(code)).length!==1;
+    const invalidTiers=(rows:typeof a[number]["pricing"]["tiers"])=>new Set(rows.map(x=>x.minimumQuantity)).size!==rows.length||rows.some(x=>!validMoney(x.unitPrice));
+    const invalidIdentity=source.length!==1||dest.length!==1||collision(a)||collision(b)||!t?.category||!p?.category||t.category.code!==p.category.code||t.status==="ARCHIVED"||p.status==="ARCHIVED"||!pt||t.name.trim()!==p.name.trim()||(["barcode","sunatCode"] as const).some(k=>t[k]&&p[k]&&t[k]!==p[k])||invalidTiers(t.pricing.tiers)||invalidTiers(p.pricing.tiers);
+    const protectedProduct=protectedCodes.has(code)||recoveryExcluded.has(code)||!!pt?.pricing.value;
+    for(const quantity of [...new Set([...(t?.pricing.tiers??[]),...(p?.pricing.tiers??[])].map(x=>x.minimumQuantity))].sort((x,y)=>x-y)){
+      const tv=t?.pricing.tiers.find(x=>x.minimumQuantity===quantity)?.unitPrice??null;
+      const pv=p?.pricing.tiers.find(x=>x.minimumQuantity===quantity)?.unitPrice??null;
+      const status=invalidIdentity?"BLOCKED":tv!==null&&pv!==null&&tv===pv?"MATCH":protectedProduct?"PROTECTED":tv===null?"PRODUCTION_ONLY":tv<=0||!t.pricing.tiers.some(x=>x.minimumQuantity===1&&x.unitPrice>0)?"BLOCKED":"ADD";
+      out.push({key:JSON.stringify([code,quantity]),code,productId:p?.id??"",category:p?.category?.code??t?.category?.code??"",quantity,test:tv,production:pv,status,reason:invalidIdentity?"IDENTITY_OR_PRICING_UNVERIFIED":status==="PROTECTED"?"PRODUCTION_STATE_PRESERVED":status==="BLOCKED"?"SOURCE_PRICE_INVALID":""});
+    }
+  }
+  return out;
+}
+/** Only populate a completely absent pricing unit. Preserve all other canonical units and tokens. */
+export function buildDirectPriceDataset(snapshot:DirectSnapshot,selection:readonly string[]){
+  const s=directSnapshotSchema.parse(snapshot),keys=new Set(selection);
+  if(!keys.size||keys.size!==selection.length)throw Error("DIRECT_SELECTION_INVALID");
+  const rows=compareDirectPrices(s).filter(r=>keys.has(r.key));
+  if(rows.length!==keys.size||rows.some(r=>r.status!=="ADD"||r.test===null))throw Error("DIRECT_SELECTION_BLOCKED");
+  const ids=[...new Set(rows.map(r=>r.productId))].sort();
+  const products=ids.map(id=>{
+    const current=s.production.bulk.products.find(p=>p.productId===id);
+    const selected=rows.filter(r=>r.productId===id);
+    if(!current||current.pricing.value!==null||!selected.some(r=>r.quantity===1))throw Error("DIRECT_UNIT_PRICE_REQUIRED");
+    return {...current,pricing:{...current.pricing,value:{tiers:selected.map(r=>({minimumQuantity:r.quantity,unitPrice:r.test!})).sort((a,b)=>a.minimumQuantity-b.minimumQuantity),offer:null}}};
+  });
+  return {dataset:{...s.production.bulk,products},rows,summary:{products:ids.length,scales:rows.length}};
+}
+export async function readDirectSnapshot():Promise<DirectSnapshot>{
+  const response=await fetch("/wooly-core-sync/direct",{method:"GET",credentials:"same-origin",cache:"no-store",headers:{"X-Wooly-Sync":"1",Accept:"application/json"},signal:AbortSignal.timeout(60000)});
+  if(!response.ok)throw Error("DIRECT_READ_HTTP_"+response.status);
+  return directSnapshotSchema.parse(await response.json());
+}

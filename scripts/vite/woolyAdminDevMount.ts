@@ -1,12 +1,12 @@
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { createServer, loadEnv } from "vite";
 import type { Connect, Plugin, ViteDevServer } from "vite";
 
 import { REPO_ROOT } from "./woolyViteShared";
-import { validateCommercialSheetSource } from "../../admin/ui/src/modules/integrations/services/CommercialReconciliationService";
+import { validateCommercialSheetSource, canonicalBulkV2Schema, directSnapshotSchema, buildDirectPriceDataset } from "../../admin/ui/src/modules/integrations/services/CommercialReconciliationService";
 
 /*
  * W12-03A · Punto de acceso único de desarrollo.
@@ -38,6 +38,9 @@ const ADMIN_PATH = /^\/admin(?:[/?#]|$)/;
 const CORE_SYNC_PATH = "/wooly-core-sync/snapshot";
 const PRICE_SYNC_PATH = "/wooly-core-sync/prices";
 const COMMERCIAL_SYNC_PATH = "/wooly-core-sync/commercial";
+const DIRECT_PATH = "/wooly-core-sync/direct";
+const DIRECT_PREVIEW_PATH = DIRECT_PATH + "/preview";
+const DIRECT_APPLY_PATH = DIRECT_PATH + "/apply";
 const TEST_CORE = "http://127.0.0.1:3100";
 const PROD_CORE = "https://core.jungnegocios.com";
 
@@ -187,15 +190,40 @@ async function createSyncRecord(endpoint: string, headers: Record<string, string
   if (!response.ok) throw new CoreSyncReadError(502, "CORE_CREATE_HTTP_" + response.status);
 }
 
+
+const directSelection=z.object({selection:z.array(z.string().min(1).max(300)).min(1).max(1000)}).strict();
+const directConfirmation=z.object({planId:z.string().uuid(),confirmed:z.literal(true)}).strict();
+const bulkPreviewResponse=z.object({changeSet:z.object({id:z.string().uuid(),brandId:z.string().uuid(),contractVersion:z.literal("catalog-bulk-edit.v2"),fingerprint:z.string().regex(/^[a-f0-9]{64}$/),status:z.literal("UPDATE")}),preview:z.object({status:z.literal("UPDATE"),products:z.array(z.object({productId:z.string().uuid(),status:z.enum(["UPDATE","UNCHANGED"]),units:z.array(z.object({section:z.string(),status:z.enum(["UPDATE","UNCHANGED"])}))}))})});
+const bulkApplyResponse=z.object({applicationId:z.string().uuid(),changeSetId:z.string().uuid(),appliedAt:z.string().datetime(),appliedUnits:z.number().int().nonnegative(),replayed:z.boolean()});
+async function readDirectBrand(origin:string,brandId:string,headers:Record<string,string>){
+  const [catalog,bulk]=await Promise.all([readCommercialBrand(origin,brandId,headers),readSyncJson(origin,"/catalog-bulk/brands/"+encodeURIComponent(brandId)+"/export",headers,canonicalBulkV2Schema)]);
+  return {catalog,bulk};
+}
+async function postDirectCore<T extends z.ZodTypeAny>(endpoint:string,key:string,body:unknown,schema:T):Promise<z.infer<T>>{
+  const response=await fetch(PROD_CORE+endpoint,{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(60000),headers:{Accept:"application/json","Content-Type":"application/json","x-jung-core-write-key":key},body:JSON.stringify(body)});
+  if(!response.ok){await response.body?.cancel();throw new CoreSyncReadError(response.status===409?409:502,"CORE_BULK_HTTP_"+response.status);}
+  const raw=await response.text();
+  if(Buffer.byteLength(raw)>8*1024*1024)throw new CoreSyncReadError(502,"CORE_BULK_RESPONSE_TOO_LARGE");
+  return schema.parse(JSON.parse(raw));
+}
+const directDigest=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const planFingerprint=(plan:ReturnType<typeof buildDirectPriceDataset>)=>directDigest({brand:plan.dataset.brandId,products:plan.dataset.products,rows:plan.rows});
+function validateDirectDiff(result:z.infer<typeof bulkPreviewResponse>,plan:ReturnType<typeof buildDirectPriceDataset>){
+  const expected=new Set(plan.dataset.products.map(p=>p.productId));
+  const actual=result.preview.products;
+  if(result.changeSet.brandId!==plan.dataset.brandId||actual.length!==expected.size||new Set(actual.map(p=>p.productId)).size!==expected.size||actual.some(p=>!expected.has(p.productId)||p.status!=="UPDATE"||p.units.filter(u=>u.status==="UPDATE").length!==1||!p.units.some(u=>u.status==="UPDATE"&&u.section==="pricing")))throw new CoreSyncReadError(409,"CORE_BULK_DIFF_UNEXPECTED");
+}
+
 function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
   let applying = false;
+  let directPlan: {id:string;session:string;expires:number;selection:string[];fingerprint:string;changeSetId:string;plan:ReturnType<typeof buildDirectPriceDataset>}|undefined;
   const prodWriteKey = process.env.WOOLY_CORE_PROD_WRITE_KEY?.trim() ||
     loadEnv(mode, REPO_ROOT, "WOOLY_CORE_PROD_WRITE_KEY").WOOLY_CORE_PROD_WRITE_KEY?.trim();
 
   return (req, res, next) => {
     const url = req.url ?? "";
     const route = url.split("?")[0];
-    if (![CORE_SYNC_PATH, PRICE_SYNC_PATH, COMMERCIAL_SYNC_PATH, PROD_LOGIN_PATH, APPLY_PATH].includes(route)) return next();
+    if (![CORE_SYNC_PATH, PRICE_SYNC_PATH, COMMERCIAL_SYNC_PATH, PROD_LOGIN_PATH, APPLY_PATH, DIRECT_PATH, DIRECT_PREVIEW_PATH, DIRECT_APPLY_PATH].includes(route)) return next();
     const send = (status: number, data: unknown) => {
       res.statusCode = status;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -215,8 +243,9 @@ function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
     ) return send(403, { success: false, code: "CORE_SYNC_LOCAL_ONLY" });
     const isLogin = route === PROD_LOGIN_PATH;
     const isApply = route === APPLY_PATH;
-    if (url !== route || req.method !== (isLogin || isApply ? "POST" : "GET") ||
-        ((isLogin || isApply) && origin !== "http://" + host)) {
+    const directWrite = route === DIRECT_PREVIEW_PATH || route === DIRECT_APPLY_PATH;
+    if (url !== route || req.method !== (isLogin || isApply || directWrite ? "POST" : "GET") ||
+        ((isLogin || isApply || directWrite) && origin !== "http://" + host)) {
       return send(405, { success: false, code: "CORE_SYNC_METHOD_NOT_ALLOWED" });
     }
     const testToken = syncCookie(req.headers.cookie, CORE_SESSION_COOKIE);
@@ -263,6 +292,53 @@ function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
         const prodSession = await readSyncJson(PROD_CORE, "/admin-auth/me", prodHeaders, syncSession);
         const prodAccess = prodSession.accesses.find(item => item.brand.slug === "wooly");
         if (!prodAccess) throw new CoreSyncReadError(403, "CORE_PROD_WOOLY_ACCESS_REQUIRED");
+
+        if ([DIRECT_PATH,DIRECT_PREVIEW_PATH,DIRECT_APPLY_PATH].includes(route)) {
+          if(access.brand.id!=="9c9db775-ad35-4f39-959c-d9c5ce9a123a"||prodAccess.brand.id!=="0bf6aa4e-0c5b-4010-8f7c-f8f0df477c5f"||![access.role,prodAccess.role].every(role=>["OWNER","ADMIN"].includes(role)))throw new CoreSyncReadError(403,"DIRECT_BRAND_OR_ROLE_DENIED");
+          const snapshot=async()=>{
+            const [test,production]=await Promise.all([readDirectBrand(TEST_CORE,access.brand.id,testHeaders),readDirectBrand(PROD_CORE,prodAccess.brand.id,prodHeaders)]);
+            return directSnapshotSchema.parse({success:true,contract:"wooly-commercial-direct.v1",test,production});
+          };
+          if(route===DIRECT_PATH)return send(200,await snapshot());
+          if(!prodWriteKey)throw new CoreSyncReadError(503,"CORE_PROD_WRITE_KEY_REQUIRED");
+          if(applying)throw new CoreSyncReadError(409,"CORE_SYNC_ALREADY_RUNNING");
+          applying=true;
+          try{
+            if(!/^application\\/json(?:;|$)/i.test(req.headers["content-type"]??""))throw new CoreSyncReadError(415,"CORE_SYNC_JSON_REQUIRED");
+            let raw="";
+            for await(const chunk of req){raw+=String(chunk);if(Buffer.byteLength(raw)>512*1024)throw new CoreSyncReadError(413,"DIRECT_BODY_TOO_LARGE");}
+            const session=directDigest([testToken,prodToken]);
+            if(route===DIRECT_PREVIEW_PATH){
+              directPlan=undefined;
+              const {selection}=directSelection.parse(JSON.parse(raw));
+              const plan=buildDirectPriceDataset(await snapshot(),selection);
+              const result=await postDirectCore("/catalog-bulk/brands/"+encodeURIComponent(prodAccess.brand.id)+"/preview",prodWriteKey,plan.dataset,bulkPreviewResponse);
+              validateDirectDiff(result,plan);
+              directPlan={id:randomUUID(),session,expires:Date.now()+5*60*1000,selection,fingerprint:planFingerprint(plan),changeSetId:result.changeSet.id,plan};
+              return send(200,{success:true,writeAuthorized:true,planId:directPlan.id,changeSetId:directPlan.changeSetId,expiresAt:new Date(directPlan.expires).toISOString(),rows:plan.rows,summary:plan.summary});
+            }
+            const {planId}=directConfirmation.parse(JSON.parse(raw));
+            const pending=directPlan;
+            if(!pending||pending.id!==planId||pending.session!==session||pending.expires<=Date.now())throw new CoreSyncReadError(409,"DIRECT_PLAN_EXPIRED_OR_INVALID");
+            directPlan=undefined;
+            const fresh=buildDirectPriceDataset(await snapshot(),pending.selection);
+            if(planFingerprint(fresh)!==pending.fingerprint)throw new CoreSyncReadError(409,"DIRECT_PLAN_STALE");
+            const receipt=await postDirectCore("/catalog-bulk/change-sets/"+encodeURIComponent(pending.changeSetId)+"/apply",prodWriteKey,{},bulkApplyResponse);
+            if(receipt.changeSetId!==pending.changeSetId||receipt.appliedUnits!==pending.plan.summary.products)throw new CoreSyncReadError(502,"DIRECT_APPLY_RECEIPT_UNVERIFIED");
+            const after=await snapshot();
+            const verified=pending.plan.dataset.products.every(expected=>{
+              const actual=after.production.bulk.products.find(p=>p.productId===expected.productId);
+              if(!actual)return false;
+              const sort=(tiers:{minimumQuantity:number;unitPrice:number}[])=>[...tiers].sort((a,b)=>a.minimumQuantity-b.minimumQuantity);
+              return actual.pricing.priceListId===expected.pricing.priceListId&&actual.pricing.value!==null&&expected.pricing.value!==null&&actual.pricing.value.offer===null&&JSON.stringify(sort(actual.pricing.value.tiers))===JSON.stringify(sort(expected.pricing.value.tiers))&&actual.content.baseVersionToken===expected.content.baseVersionToken&&actual.inventoryPolicy.baseVersionToken===expected.inventoryPolicy.baseVersionToken&&actual.merchandising.baseVersionToken===expected.merchandising.baseVersionToken&&JSON.stringify(actual.inventoryBalances.map(x=>[x.locationId,x.baseVersionToken]).sort())===JSON.stringify(expected.inventoryBalances.map(x=>[x.locationId,x.baseVersionToken]).sort());
+            });
+            if(!verified)return send(502,{success:false,code:"DIRECT_POST_APPLY_UNVERIFIED",changeSetId:receipt.changeSetId,applicationId:receipt.applicationId});
+            return send(200,{success:true,verified:true,receipt,summary:pending.plan.summary});
+          }catch(error){
+            const safe=error instanceof CoreSyncReadError?error:new CoreSyncReadError(409,"DIRECT_OPERATION_BLOCKED_OR_UNCONFIRMED");
+            return send(safe.status,{success:false,code:safe.code});
+          }finally{applying=false;}
+        }
         if (route === COMMERCIAL_SYNC_PATH) {
           if (access.brand.id !== "9c9db775-ad35-4f39-959c-d9c5ce9a123a" || prodAccess.brand.id !== "0bf6aa4e-0c5b-4010-8f7c-f8f0df477c5f") throw new CoreSyncReadError(403, "CORE_COMMERCIAL_BRAND_MISMATCH");
           const [test, production, sheet] = await Promise.all([

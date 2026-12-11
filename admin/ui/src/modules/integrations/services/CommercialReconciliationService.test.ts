@@ -148,3 +148,66 @@ describe("02D price recovery preview",()=>{
     expect(projectRecovery(s).items).toHaveLength(0);
   });
 });
+
+import { directSnapshotSchema, compareDirectPrices, buildDirectPriceDataset, type DirectSnapshot } from "./CommercialReconciliationService";
+function directFixture():DirectSnapshot {
+  const legacy=triangular();
+  const testId="123e4567-e89b-42d3-a456-426614174001";
+  const prodId="123e4567-e89b-42d3-a456-426614174002";
+  const token="a".repeat(64);
+  legacy.test.products[0].id=testId;
+  legacy.production.products[0].id=prodId;
+  legacy.test.products[0].pricing.tiers.push({minimumQuantity:3,unitPrice:4});
+  const side=(catalog:TriangleSnapshot["test"],productId:string,priceListId:string)=>({catalog,bulk:{contractVersion:"catalog-bulk-edit.v2" as const,brandId:catalog.brandId,exportedAt:catalog.capturedAt,products:[{productId,sku:null,pricing:{baseVersionToken:token,priceListId,priceListCode:catalog.defaultPriceList!.code,currency:"PEN",value:catalog.products[0].pricing.tiers.length?{tiers:catalog.products[0].pricing.tiers,offer:null}:null},content:{baseVersionToken:token,value:{name:"A",description:null}},inventoryPolicy:{baseVersionToken:token,value:null},inventoryBalances:[],merchandising:{baseVersionToken:token,value:null}}]}});
+  return {success:true,contract:"wooly-commercial-direct.v1",test:side(legacy.test,testId,"123e4567-e89b-42d3-a456-426614174003"),production:side(legacy.production,prodId,"123e4567-e89b-42d3-a456-426614174004")};
+}
+describe("DIRECT-01B canonical direct prices",()=>{
+  it("uses destination UUID, list, and opaque token, not source identifiers",()=>{
+    const s=directFixture(),rows=compareDirectPrices(s);
+    expect(rows.map(r=>r.status)).toEqual(["ADD","ADD"]);
+    const plan=buildDirectPriceDataset(s,rows.map(r=>r.key));
+    expect(plan.summary).toEqual({products:1,scales:2});
+    const p=plan.dataset.products[0],old=s.production.bulk.products[0];
+    expect(p).toEqual({...old,pricing:{...old.pricing,value:{tiers:[{minimumQuantity:1,unitPrice:5},{minimumQuantity:3,unitPrice:4}],offer:null}}});
+    expect(plan.dataset.brandId).toBe(s.production.bulk.brandId);
+    expect(s.production.bulk.products[0].pricing.value).toBeNull();
+  });
+  it("rejects a wholesale-only selection and duplicate or unknown keys",()=>{
+    const s=directFixture(),rows=compareDirectPrices(s);
+    expect(()=>buildDirectPriceDataset(s,[rows[1].key])).toThrow("DIRECT_UNIT_PRICE_REQUIRED");
+    expect(()=>buildDirectPriceDataset(s,[rows[0].key,rows[0].key])).toThrow("DIRECT_SELECTION_INVALID");
+    expect(()=>buildDirectPriceDataset(s,["unknown"])).toThrow("DIRECT_SELECTION_BLOCKED");
+  });
+  it("protects all existing pricing even if another quantity is missing",()=>{
+    const s=directFixture(),tiers=[{minimumQuantity:1,unitPrice:8}];
+    s.production.catalog.products[0].pricing={currency:"PEN",tiers};
+    s.production.bulk.products[0].pricing.value={tiers,offer:null};
+    expect(compareDirectPrices(s).map(r=>r.status)).toEqual(["PROTECTED","PROTECTED"]);
+    expect(()=>buildDirectPriceDataset(s,compareDirectPrices(s).map(r=>r.key))).toThrow("DIRECT_SELECTION_BLOCKED");
+  });
+  it("protects an offer-only unit",()=>{
+    const s=directFixture();
+    s.production.bulk.products[0].pricing.value={tiers:[],offer:{unitPrice:3,startsAt:null,endsAt:null}};
+    expect(compareDirectPrices(s).every(r=>r.status==="PROTECTED")).toBe(true);
+  });
+  it("preserves historical protected and quarantined codes",()=>{
+    for(const code of ["CT-554","CT-533","CT-554-03","LFR164-1","TRV001"]){
+      const s=directFixture();s.test.catalog.products[0].code=code;s.production.catalog.products[0].code=code;
+      expect(compareDirectPrices(s).every(r=>r.status==="PROTECTED")).toBe(true);
+    }
+  });
+  it("blocks identity mismatch and rejects changed canonical data",()=>{
+    const s=directFixture();s.production.catalog.products[0].category={code:"OTHER",name:"Other"};
+    expect(compareDirectPrices(s).every(r=>r.status==="BLOCKED")).toBe(true);
+    s.test.bulk.products[0].pricing.value!.tiers=[{minimumQuantity:1,unitPrice:99}];
+    expect(directSnapshotSchema.safeParse(s).success).toBe(false);
+  });
+  it("rejects wrong brand, list or missing canonical tokens",()=>{
+    const s=directFixture();s.production.bulk.products[0].pricing.baseVersionToken="";
+    expect(directSnapshotSchema.safeParse(s).success).toBe(false);
+    const t=directFixture();t.production.bulk.brandId=t.test.bulk.brandId;
+    expect(directSnapshotSchema.safeParse(t).success).toBe(false);
+    const p=directFixture();p.production.bulk.products[0].pricing.priceListCode="OTHER";
+    expect(directSnapshotSchema.safeParse(p).success).toBe(false);
+  });
+});

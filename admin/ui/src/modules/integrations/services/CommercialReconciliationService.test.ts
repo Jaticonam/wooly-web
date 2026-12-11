@@ -224,7 +224,8 @@ const localRequest=(handler:LocalHandler,route:string,method:"GET"|"POST",body?:
   const req=Object.assign(Readable.from(body===undefined?[]:[JSON.stringify(body)]),{
     url:route,method,socket:{remoteAddress:"127.0.0.1"},headers:{host:"localhost:8000",origin,"x-wooly-sync":"1","content-type":"application/json",cookie:"jung_admin_session=synthetic-test; wooly_core_prod_session=synthetic-prod"},
   }) as unknown as Parameters<LocalHandler>[0];
-  const res={statusCode:200,setHeader:vi.fn(),end(raw:string){resolve({status:this.statusCode,body:JSON.parse(raw)});}} as unknown as Parameters<LocalHandler>[1];
+  const response={statusCode:200,setHeader:vi.fn(),end(raw:string){resolve({status:response.statusCode,body:JSON.parse(raw)});}};
+  const res=response as unknown as Parameters<LocalHandler>[1];
   handler(req,res,()=>reject(Error("DIRECT_ROUTE_NOT_HANDLED")));
 });
 describe("DIRECT-01B.1 isolated middleware transport",()=>{

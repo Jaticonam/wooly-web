@@ -305,7 +305,7 @@ export function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction
           if(applying)throw new CoreSyncReadError(409,"CORE_SYNC_ALREADY_RUNNING");
           applying=true;
           try{
-            if(!/^application\\/json(?:;|$)/i.test(req.headers["content-type"]??""))throw new CoreSyncReadError(415,"CORE_SYNC_JSON_REQUIRED");
+            if(!/^application[/]json(?:;|$)/i.test(req.headers["content-type"]??""))throw new CoreSyncReadError(415,"CORE_SYNC_JSON_REQUIRED");
             let raw="";
             for await(const chunk of req){raw+=String(chunk);if(Buffer.byteLength(raw)>512*1024)throw new CoreSyncReadError(413,"DIRECT_BODY_TOO_LARGE");}
             const session=directDigest([testToken,prodToken]);

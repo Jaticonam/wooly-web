@@ -214,6 +214,7 @@ describe("DIRECT-01B canonical direct prices",()=>{
 
 import { vi, afterEach } from "vitest";
 import { Readable } from "node:stream";
+import { TextDecoder as NodeTextDecoder } from "node:util";
 // Exercise the real middleware, not Vite's Node-only server bootstrap in JSDOM.
 vi.mock("vite",()=>({createServer:vi.fn(),loadEnv:vi.fn(()=>({}))}));
 vi.mock("../../../../../../scripts/vite/woolyViteShared",()=>({REPO_ROOT:process.cwd()}));
@@ -229,6 +230,9 @@ const localRequest=(handler:LocalHandler,route:string,method:"GET"|"POST",body?:
 describe("DIRECT-01B.1 isolated middleware transport",()=>{
   afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
   it("requires a validated plan, preserves sessions and verifies the exact applied tiers without accessing Sheets",async()=>{
+    // The middleware runs in Node, whereas this suite uses JSDOM.
+    vi.stubGlobal("TextDecoder",NodeTextDecoder);
+    if(typeof AbortSignal.timeout!=="function")vi.stubGlobal("AbortSignal",{timeout:()=>new AbortController().signal});
     vi.stubEnv("WOOLY_CORE_PROD_WRITE_KEY","synthetic-write-key");
     const state=directFixture(),prod=state.production;
     const changeSetId="123e4567-e89b-42d3-a456-426614174008",applicationId="123e4567-e89b-42d3-a456-426614174009";
@@ -262,17 +266,17 @@ describe("DIRECT-01B.1 isolated middleware transport",()=>{
     vi.stubGlobal("fetch",fetcher);
     const handler=coreSyncReadMiddleware("test");
     const unauthorized=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:changeSetId,confirmed:true});
-    expect(unauthorized.status).toBe(409);expect(applyCalls).toBe(0);
+    expect(unauthorized).toMatchObject({status:409,body:{code:"DIRECT_PLAN_EXPIRED_OR_INVALID"}});expect(applyCalls).toBe(0);
     const read=await localRequest(handler,"/wooly-core-sync/direct","GET");
-    expect(read.status).toBe(200);
+    expect(read.status,JSON.stringify(read.body)).toBe(200);
     const selection=compareDirectPrices(directSnapshotSchema.parse(read.body)).map(r=>r.key);
     const preview=await localRequest(handler,"/wooly-core-sync/direct/preview","POST",{selection});
-    expect(preview.status).toBe(200);expect(preview.body.summary).toEqual({products:1,scales:2});
+    expect(preview.status,JSON.stringify(preview.body)).toBe(200);expect(preview.body.summary).toEqual({products:1,scales:2});
     expect(applyCalls).toBe(0);
     const rejected=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true},"https://untrusted.invalid");
     expect(rejected.status).toBe(403);expect(applyCalls).toBe(0);
     const applied=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true});
-    expect(applied.status).toBe(200);expect(applied.body).toMatchObject({verified:true,receipt:{applicationId,changeSetId,appliedUnits:1},summary:{products:1,scales:2}});
+    expect(applied.status,JSON.stringify(applied.body)).toBe(200);expect(applied.body).toMatchObject({verified:true,receipt:{applicationId,changeSetId,appliedUnits:1},summary:{products:1,scales:2}});
     const replay=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true});
     expect(replay.status).toBe(409);expect(applyCalls).toBe(1);
     expect(fetcher.mock.calls.some(([url])=>String(url).includes("google-sheets"))).toBe(false);

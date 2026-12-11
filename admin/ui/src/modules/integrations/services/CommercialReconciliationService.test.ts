@@ -211,3 +211,67 @@ describe("DIRECT-01B canonical direct prices",()=>{
     expect(directSnapshotSchema.safeParse(p).success).toBe(false);
   });
 });
+
+import { vi, afterEach } from "vitest";
+import { Readable } from "node:stream";
+import { coreSyncReadMiddleware } from "../../../../../../scripts/vite/woolyAdminDevMount";
+type LocalHandler=ReturnType<typeof coreSyncReadMiddleware>;
+const localRequest=(handler:LocalHandler,route:string,method:"GET"|"POST",body?:unknown,origin="http://localhost:8000")=>new Promise<{status:number;body:any}>((resolve,reject)=>{
+  const req=Object.assign(Readable.from(body===undefined?[]:[JSON.stringify(body)]),{
+    url:route,method,socket:{remoteAddress:"127.0.0.1"},headers:{host:"localhost:8000",origin,"x-wooly-sync":"1","content-type":"application/json",cookie:"jung_admin_session=synthetic-test; wooly_core_prod_session=synthetic-prod"},
+  }) as unknown as Parameters<LocalHandler>[0];
+  const res={statusCode:200,setHeader:vi.fn(),end(raw:string){resolve({status:this.statusCode,body:JSON.parse(raw)});}} as unknown as Parameters<LocalHandler>[1];
+  handler(req,res,()=>reject(Error("DIRECT_ROUTE_NOT_HANDLED")));
+});
+describe("DIRECT-01B.1 isolated middleware transport",()=>{
+  afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
+  it("requires a validated plan, preserves sessions and verifies the exact applied tiers without accessing Sheets",async()=>{
+    vi.stubEnv("WOOLY_CORE_PROD_WRITE_KEY","synthetic-write-key");
+    const state=directFixture(),prod=state.production;
+    const changeSetId="123e4567-e89b-42d3-a456-426614174008",applicationId="123e4567-e89b-42d3-a456-426614174009";
+    let prepared:ReturnType<typeof buildDirectPriceDataset>["dataset"]|undefined;
+    let applyCalls=0;
+    const fetcher=vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+      const url=new URL(String(input)),side=url.hostname==="127.0.0.1"?state.test:prod;
+      const headers=new Headers(init?.headers),reply=(data:unknown)=>new Response(JSON.stringify(data),{status:200,headers:{"Content-Type":"application/json"}});
+      if(url.pathname==="/admin-auth/me"){
+        expect(headers.get("cookie")).toBe("jung_admin_session="+(side===state.test?"synthetic-test":"synthetic-prod"));
+        return reply({authenticated:true,accesses:[{role:"ADMIN",brand:{id:side.catalog.brandId,slug:"wooly"}}]});
+      }
+      if(url.pathname.endsWith("/admin-configuration"))return reply({success:true,data:side.catalog});
+      if(url.pathname.endsWith("/products"))return reply({success:true,data:side.catalog.products});
+      if(url.pathname.endsWith("/export"))return reply(side.bulk);
+      if(url.pathname.endsWith("/preview")){
+        expect(side).toBe(prod);expect(headers.get("x-jung-core-write-key")).toBe("synthetic-write-key");
+        expect(headers.has("cookie")).toBe(false);
+        prepared=JSON.parse(String(init?.body));
+        return reply({changeSet:{id:changeSetId,brandId:prod.bulk.brandId,contractVersion:"catalog-bulk-edit.v2",fingerprint:"b".repeat(64),status:"UPDATE"},preview:{status:"UPDATE",products:[{productId:prod.bulk.products[0].productId,status:"UPDATE",units:[{section:"pricing",status:"UPDATE"},{section:"content",status:"UNCHANGED"}]}]}});
+      }
+      if(url.pathname.endsWith("/apply")){
+        applyCalls++;expect(prepared).toBeDefined();expect(headers.get("x-jung-core-write-key")).toBe("synthetic-write-key");
+        expect(url.pathname).toBe("/catalog-bulk/change-sets/"+changeSetId+"/apply");
+        prod.bulk.products[0]=prepared!.products[0];
+        prod.catalog.products[0].pricing={currency:"PEN",tiers:prepared!.products[0].pricing.value!.tiers};
+        return reply({applicationId,changeSetId,appliedAt:"2026-12-11T00:00:00.000Z",appliedUnits:1,replayed:false});
+      }
+      throw Error("UNEXPECTED_UPSTREAM_ROUTE");
+    });
+    vi.stubGlobal("fetch",fetcher);
+    const handler=coreSyncReadMiddleware("test");
+    const unauthorized=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:changeSetId,confirmed:true});
+    expect(unauthorized.status).toBe(409);expect(applyCalls).toBe(0);
+    const read=await localRequest(handler,"/wooly-core-sync/direct","GET");
+    expect(read.status).toBe(200);
+    const selection=compareDirectPrices(directSnapshotSchema.parse(read.body)).map(r=>r.key);
+    const preview=await localRequest(handler,"/wooly-core-sync/direct/preview","POST",{selection});
+    expect(preview.status).toBe(200);expect(preview.body.summary).toEqual({products:1,scales:2});
+    expect(applyCalls).toBe(0);
+    const rejected=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true},"https://untrusted.invalid");
+    expect(rejected.status).toBe(403);expect(applyCalls).toBe(0);
+    const applied=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true});
+    expect(applied.status).toBe(200);expect(applied.body).toMatchObject({verified:true,receipt:{applicationId,changeSetId,appliedUnits:1},summary:{products:1,scales:2}});
+    const replay=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true});
+    expect(replay.status).toBe(409);expect(applyCalls).toBe(1);
+    expect(fetcher.mock.calls.some(([url])=>String(url).includes("google-sheets"))).toBe(false);
+  });
+});

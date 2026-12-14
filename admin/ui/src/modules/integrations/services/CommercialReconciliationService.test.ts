@@ -334,7 +334,7 @@ describe("SYNC-02A prioridad y badges",()=>{
 });
 
 
-import { compareDirectCommercial,buildDirectCommercialDataset,isDirectCommercialEligible,verifyDirectCommercialProduct } from "./CommercialReconciliationService";
+import { compareDirectCommercial,buildDirectCommercialDataset,isDirectCommercialEligible,verifyDirectCommercialProduct,buildDirectCreationPlan,verifyDirectCreatedProduct } from "./CommercialReconciliationService";
 function unifiedFixture(){
   const s=merchandisingFixture();
   for(const side of [s.test,s.production]){
@@ -380,5 +380,40 @@ describe("SYNC-02B unified canonical plan",()=>{
     expect(plan.units[0].section).toBe("inventory-policy");
     expect(plan.dataset.products[0].inventoryPolicy.value).toEqual({tracked:true,availabilityOverride:"PREORDER"});
     expect(plan.dataset.products[0].inventoryBalances).toEqual(s.production.bulk.products[0].inventoryBalances);
+  });
+});
+
+
+describe("SYNC-03A altas y precios comerciales",()=>{
+  it("admits a new DRAFT with positive prices, maps category to destination and never copies the TEST id",()=>{
+    const s=directFixture(),p=s.test.catalog.products[0];
+    const cat=p.category!.code;
+    p.slug="producto-nuevo";
+    s.test.catalog.categories=[{code:cat,name:"Categoria",slug:"cat",status:"ACTIVE"}];
+    s.production.catalog.categories=[{id:"123e4567-e89b-42d3-a456-426614174006",code:cat,name:"Categoria",slug:"cat",status:"ACTIVE"}];
+    s.production.catalog.products[0].code="OTHER";
+    const row=compareDirectCommercial(s).find(r=>r.field==="PRODUCT_CREATE")!;
+    expect(row.status).toBe("ADD");
+    const plan=buildDirectCreationPlan(s,[row.key]),item=plan.creates[0];
+    expect(item.body).toMatchObject({code:p.code,slug:p.slug,brandId:s.production.bulk.brandId,categoryId:s.production.catalog.categories[0].id,status:"DRAFT",tiers:p.pricing.tiers});
+    expect(item.body).not.toHaveProperty("id");
+    expect(()=>buildDirectCommercialDataset(s,[row.key])).toThrow();
+    expect(verifyDirectCreatedProduct(s,item)).toBe(false);
+    s.production.catalog.categories[0].status="INACTIVE";
+    expect(()=>buildDirectCreationPlan(s,[row.key])).toThrow();
+  });
+  it("updates existing price tiers in commercial mode without weakening recovery and preserves unselected scales",()=>{
+    const s=directFixture(),p=s.production.bulk.products[0];
+    const tiers=[{minimumQuantity:1,unitPrice:8},{minimumQuantity:6,unitPrice:3}];
+    p.pricing.value={tiers,offer:null};
+    s.production.catalog.products[0].pricing={currency:"PEN",tiers};
+    const rows=compareDirectCommercial(s).filter(r=>r.field==="PRICE");
+    const row=rows.find(r=>r.detail==="Cantidad 1")!;
+    expect(row.status).toBe("UPDATE");
+    expect(compareDirectPrices(s).find(r=>r.quantity===1)?.status).toBe("PROTECTED");
+    const plan=buildDirectCommercialDataset(s,[row.key]);
+    expect(plan.dataset.products[0].pricing.value?.tiers).toEqual([{minimumQuantity:1,unitPrice:5},{minimumQuantity:6,unitPrice:3}]);
+    p.pricing.value.offer={unitPrice:6,startsAt:null,endsAt:null};
+    expect(compareDirectCommercial(s).find(r=>r.key===row.key)?.status).toBe("PROTECTED");
   });
 });

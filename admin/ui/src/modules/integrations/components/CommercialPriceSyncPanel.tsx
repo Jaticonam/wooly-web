@@ -55,7 +55,7 @@ export default function CommercialPriceSyncPanel(){
     invalidate();if(!snapshot)throw Error("DIRECT_SNAPSHOT_REQUIRED");
     const expected=buildDirectCommercialDataset(snapshot,selected);
     const result=previewSchema.parse(await post("direct/preview",{domain:"COMMERCIAL",selection:selected}));
-    if(JSON.stringify(result.rows)!==JSON.stringify(expected.rows)||JSON.stringify(result.summary)!==JSON.stringify(expected.summary)||Date.parse(result.expiresAt)<=Date.now())throw Error("DIRECT_PREVIEW_MISMATCH");
+    if(JSON.stringify(result.rows)!==JSON.stringify(z.array(directCommercialRowSchema).parse(expected.rows))||JSON.stringify(result.summary)!==JSON.stringify(expected.summary)||Date.parse(result.expiresAt)<=Date.now())throw Error("DIRECT_PREVIEW_MISMATCH");
     setPlan(result);setMessage("CORE validó el ChangeSet. Revise los valores seleccionados y confirme.");
   });}
   async function apply(){

@@ -230,12 +230,13 @@ const localRequest=(handler:LocalHandler,route:string,method:"GET"|"POST",body?:
 });
 describe("DIRECT-01B.1 isolated middleware transport",()=>{
   afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
-  it.each(["PRICE","MERCHANDISING"] as const)("requires a validated %s plan, preserves sessions and verifies the exact selected unit without accessing Sheets",async(domain)=>{
+  it.each(["PRICE","MERCHANDISING","COMMERCIAL"] as const)("requires a validated %s plan, preserves sessions and verifies the exact selected unit without accessing Sheets",async(domain)=>{
     // The middleware runs in Node, whereas this suite uses JSDOM.
     vi.stubGlobal("TextDecoder",NodeTextDecoder);
     if(typeof AbortSignal.timeout!=="function")vi.stubGlobal("AbortSignal",{timeout:()=>new AbortController().signal});
     vi.stubEnv("WOOLY_CORE_PROD_WRITE_KEY","synthetic-write-key");
-    const state=domain==="PRICE"?directFixture():merchandisingFixture(),prod=state.production;
+    const state=domain==="PRICE"?directFixture():domain==="MERCHANDISING"?merchandisingFixture():unifiedFixture(),prod=state.production;
+    const expectedUnits=domain==="COMMERCIAL"?3:1;
     const initialPricing=JSON.stringify(prod.bulk.products[0].pricing);
     const changeSetId="123e4567-e89b-42d3-a456-426614174008",applicationId="123e4567-e89b-42d3-a456-426614174009";
     let prepared:ReturnType<typeof buildDirectPriceDataset>["dataset"]|undefined;
@@ -254,15 +255,17 @@ describe("DIRECT-01B.1 isolated middleware transport",()=>{
         expect(side).toBe(prod);expect(headers.get("x-jung-core-write-key")).toBe("synthetic-write-key");
         expect(headers.has("cookie")).toBe(false);
         prepared=JSON.parse(String(init?.body));
-        return reply({changeSet:{id:changeSetId,brandId:prod.bulk.brandId,contractVersion:"catalog-bulk-edit.v2",fingerprint:"b".repeat(64),status:"UPDATE"},preview:{status:"UPDATE",products:[{productId:prod.bulk.products[0].productId,status:"UPDATE",units:[{section:domain==="PRICE"?"pricing":"merchandising",status:"UPDATE"},{section:"content",status:"UNCHANGED"}]}]}});
+        return reply({changeSet:{id:changeSetId,brandId:prod.bulk.brandId,contractVersion:"catalog-bulk-edit.v2",fingerprint:"b".repeat(64),status:"UPDATE"},preview:{status:"UPDATE",products:[{productId:prod.bulk.products[0].productId,status:"UPDATE",units:domain==="COMMERCIAL"?["pricing","merchandising","content"].map(section=>({section,status:"UPDATE"})):[{section:domain==="PRICE"?"pricing":"merchandising",status:"UPDATE"},{section:"content",status:"UNCHANGED"}]}]}});
       }
       if(url.pathname.endsWith("/apply")){
         applyCalls++;expect(prepared).toBeDefined();expect(headers.get("x-jung-core-write-key")).toBe("synthetic-write-key");
         expect(url.pathname).toBe("/catalog-bulk/change-sets/"+changeSetId+"/apply");
         prod.bulk.products[0]=prepared!.products[0];
-        if(domain==="PRICE")prod.catalog.products[0].pricing={currency:"PEN",tiers:prepared!.products[0].pricing.value!.tiers};
-        else {expect(JSON.stringify(prepared!.products[0].pricing)).toBe(initialPricing);prod.catalog.products[0].merchandising={priority:prepared!.products[0].merchandising.value!.priority,badges:[]};}
-        return reply({applicationId,changeSetId,appliedAt:"2026-12-11T00:00:00.000Z",appliedUnits:1,replayed:false});
+        if(domain!=="MERCHANDISING")prod.catalog.products[0].pricing={currency:"PEN",tiers:prepared!.products[0].pricing.value!.tiers};
+        else expect(JSON.stringify(prepared!.products[0].pricing)).toBe(initialPricing);
+        if(domain!=="PRICE")prod.catalog.products[0].merchandising={priority:prepared!.products[0].merchandising.value!.priority,badges:[]};
+        if(domain==="COMMERCIAL")prod.catalog.products[0].description=prepared!.products[0].content.value.description;
+        return reply({applicationId,changeSetId,appliedAt:"2026-12-11T00:00:00.000Z",appliedUnits:expectedUnits,replayed:false});
       }
       throw Error("UNEXPECTED_UPSTREAM_ROUTE");
     });
@@ -273,15 +276,15 @@ describe("DIRECT-01B.1 isolated middleware transport",()=>{
     const read=await localRequest(handler,"/wooly-core-sync/direct","GET");
     expect(read.status,JSON.stringify(read.body)).toBe(200);
     const parsed=directSnapshotSchema.parse(read.body);
-    const selection=(domain==="PRICE"?compareDirectPrices(parsed):compareDirectMerchandising(parsed)).map(r=>r.key);
-    const summary=domain==="PRICE"?{products:1,scales:2}:{products:1,fields:2};
+    const selection=(domain==="PRICE"?compareDirectPrices(parsed):domain==="MERCHANDISING"?compareDirectMerchandising(parsed):compareDirectCommercial(parsed).filter(isDirectCommercialEligible)).map(r=>r.key);
+    const summary=domain==="PRICE"?{products:1,scales:2}:domain==="MERCHANDISING"?{products:1,fields:2}:{products:1,fields:5,units:3,scales:2};
     const preview=await localRequest(handler,"/wooly-core-sync/direct/preview","POST",domain==="PRICE"?{selection}:{selection,domain});
     expect(preview.status,JSON.stringify(preview.body)).toBe(200);expect(preview.body.summary).toEqual(summary);
     expect(applyCalls).toBe(0);
     const rejected=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true},"https://untrusted.invalid");
     expect(rejected.status).toBe(403);expect(applyCalls).toBe(0);
     const applied=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true});
-    expect(applied.status,JSON.stringify(applied.body)).toBe(200);expect(applied.body).toMatchObject({verified:true,receipt:{applicationId,changeSetId,appliedUnits:1},summary});
+    expect(applied.status,JSON.stringify(applied.body)).toBe(200);expect(applied.body).toMatchObject({verified:true,receipt:{applicationId,changeSetId,appliedUnits:expectedUnits},summary});
     const replay=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true});
     expect(replay.status).toBe(409);expect(applyCalls).toBe(1);
     expect(fetcher.mock.calls.some(([url])=>String(url).includes("google-sheets"))).toBe(false);

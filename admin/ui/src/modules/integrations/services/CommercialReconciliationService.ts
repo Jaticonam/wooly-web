@@ -393,7 +393,7 @@ const normalizedCodes=(v:string[])=>new Set(v).size===v.length&&v.every(code=>!!
 const jsonCell=(v:unknown):string|null=>v==null?null:JSON.stringify(v);
 export function compareDirectCommercial(input:DirectSnapshot):DirectCommercialRow[]{
   const s=directSnapshotSchema.parse(input),a=s.test.catalog.products,b=s.production.catalog.products;
-  const rows:DirectCommercialRow[]=compareDirectPrices(s).map(r=>({...r,field:"PRICE",detail:"Cantidad "+r.quantity}));
+  const rows:DirectCommercialRow[]=compareDirectPrices(s).map(({quantity,...r})=>({...r,field:"PRICE",detail:"Cantidad "+quantity}));
   for(const r of compareDirectMerchandising(s)){
     const source=a.find(p=>p.code===r.code);
     const tv=s.test.bulk.products.find(p=>p.productId===source?.id)?.merchandising.value;
@@ -417,7 +417,7 @@ export function compareDirectCommercial(input:DirectSnapshot):DirectCommercialRo
       add("IDENTITY",t?jsonCell({name:t.name,category:t.category?.code??null}):null,p?jsonCell({name:p.name,category:p.category?.code??null}):null,"IDENTITY_UNVERIFIED");
     }
     const name=tb?.content.value.name??null,description=tb?.content.value.description??null;
-    const contentReason=identityReason||(!name||name.trim()!==name)?"IDENTITY_OR_CONTENT_UNVERIFIED":"";
+    const contentReason=identityReason||(!name||name.trim()!==name)||(!pb?.content.value.name||pb.content.value.name.trim()!==pb.content.value.name)?"IDENTITY_OR_CONTENT_UNVERIFIED":"";
     add("NAME",name,pb?.content.value.name??null,contentReason);
     add("DESCRIPTION",description,pb?.content.value.description??null,contentReason||((description!==null&&description.trim()!==description)?"CONTENT_NORMALIZATION_UNVERIFIED":""));
     const tp=tb?.inventoryPolicy.value??null,pp=pb?.inventoryPolicy.value??null;

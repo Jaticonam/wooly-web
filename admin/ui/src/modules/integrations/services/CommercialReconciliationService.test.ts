@@ -417,3 +417,58 @@ describe("SYNC-03A altas y precios comerciales",()=>{
     expect(compareDirectCommercial(s).find(r=>r.key===row.key)?.status).toBe("PROTECTED");
   });
 });
+
+
+describe("SYNC-03A transporte de altas",()=>{
+  afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();});
+  it("creates only after a current confirmation, includes tiers, verifies a new destination id, and denies replay",async()=>{
+    vi.stubGlobal("TextDecoder",NodeTextDecoder);
+    if(typeof AbortSignal.timeout!=="function")vi.stubGlobal("AbortSignal",{timeout:()=>new AbortController().signal});
+    vi.stubEnv("WOOLY_CORE_PROD_WRITE_KEY","synthetic-write-key");
+    const state=directFixture(),source=state.test.catalog.products[0],prod=state.production;
+    const category=source.category!.code,catId="123e4567-e89b-42d3-a456-426614174006",newId="123e4567-e89b-42d3-a456-426614174007";
+    source.slug="nuevo-producto";
+    state.test.catalog.categories=[{code:category,name:"Categoria",slug:"cat",status:"ACTIVE"}];
+    prod.catalog.categories=[{id:catId,code:category,name:"Categoria",slug:"cat",status:"ACTIVE"}];
+    prod.catalog.products[0].code="EXISTING";
+    let writes=0;
+    vi.stubGlobal("fetch",vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+      const url=new URL(String(input)),side=url.hostname==="127.0.0.1"?state.test:prod;
+      const reply=(data:unknown)=>new Response(JSON.stringify(data),{status:200,headers:{"Content-Type":"application/json"}});
+      if(url.pathname==="/admin-auth/me")return reply({authenticated:true,accesses:[{role:"ADMIN",brand:{id:side.catalog.brandId,slug:"wooly"}}]});
+      if(url.pathname.endsWith("/admin-configuration"))return reply({success:true,data:side.catalog});
+      if(url.pathname==="/products"&&init?.method==="POST"){
+        expect(side).toBe(prod);
+        expect(new Headers(init.headers).get("x-jung-core-write-key")).toBe("synthetic-write-key");
+        const body=JSON.parse(String(init.body));
+        expect(body).toMatchObject({brandId:prod.bulk.brandId,categoryId:catId,status:"DRAFT",code:source.code,tiers:source.pricing.tiers});
+        expect(body).not.toHaveProperty("id");
+        writes++;
+        prod.catalog.products.push({...source,id:newId,status:"DRAFT",barcode:body.barcode,sunatCode:body.sunatCode,description:body.description??null,merchandising:null,offer:null});
+        const old=prod.bulk.products[0];
+        prod.bulk.products.push({...old,productId:newId,pricing:{...old.pricing,value:{tiers:body.tiers,offer:null}},content:{...old.content,value:{name:body.name,description:body.description??null}}});
+        return reply({success:true});
+      }
+      if(url.pathname.endsWith("/products"))return reply({success:true,data:side.catalog.products});
+      if(url.pathname.endsWith("/export"))return reply(side.bulk);
+      throw Error("UNEXPECTED_UPSTREAM_ROUTE "+url.pathname);
+    }));
+    const handler=coreSyncReadMiddleware("test");
+    const read=await localRequest(handler,"/wooly-core-sync/direct","GET");
+    expect(read.status).toBe(200);
+    const row=compareDirectCommercial(directSnapshotSchema.parse(read.body)).find(r=>r.field==="PRODUCT_CREATE")!;
+    const preview=await localRequest(handler,"/wooly-core-sync/direct/preview","POST",{domain:"COMMERCIAL",selection:[row.key]});
+    expect(preview.status,JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body).toMatchObject({kind:"CREATE",summary:{products:1,scales:2}});
+    expect(writes).toBe(0);
+    const denied=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true},"https://untrusted.invalid");
+    expect(denied.status).toBe(403);
+    const applied=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true});
+    expect(applied.status,JSON.stringify(applied.body)).toBe(200);
+    expect(applied.body).toMatchObject({kind:"CREATE",verified:true,created:[source.code]});
+    expect(writes).toBe(1);
+    const replay=await localRequest(handler,"/wooly-core-sync/direct/apply","POST",{planId:preview.body.planId,confirmed:true});
+    expect(replay.status).toBe(409);
+    expect(writes).toBe(1);
+  });
+});

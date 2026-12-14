@@ -450,7 +450,8 @@ function compareOperationalPrices(s:DirectSnapshot):DirectCommercialRow[]{
     if(r.status!=="PROTECTED"||protectedCodes.has(r.code)||recoveryExcluded.has(r.code)||r.test===null||!validPositivePrice(r.test))return row;
     const old=s.production.bulk.products.find(p=>p.productId===r.productId)?.pricing.value;
     if(!old?.tiers.some(t=>t.minimumQuantity===1&&validPositivePrice(t.unitPrice)))return row;
-    if(quantity===1&&old.offer&&old.offer.unitPrice>=r.test)return {...row,reason:"PRODUCTION_OFFER_CONFLICT"};
+    // Bulk V2 recreates an offer as ACTIVE. Do not rewrite any offer-bearing unit.
+    if(old.offer)return {...row,reason:"PRODUCTION_OFFER_STATE_PROTECTED"};
     return {...row,status:r.production===null?"ADD":"UPDATE",reason:""};
   });
 }
@@ -501,7 +502,8 @@ export function compareDirectCommercial(input:DirectSnapshot):DirectCommercialRo
   }
   for(const code of [...new Set([...s.test.catalog.categories,...s.production.catalog.categories].map(c=>c.code))].sort()){
     const t=s.test.catalog.categories.find(c=>c.code===code),p=s.production.catalog.categories.find(c=>c.code===code);
-    const test=jsonCell(t),production=jsonCell(p),equal=sameValue(test,production);
+    const definition=(v:typeof t)=>v?{code:v.code,name:v.name,slug:v.slug,status:v.status}:null;
+    const test=jsonCell(definition(t)),production=jsonCell(definition(p)),equal=sameValue(test,production);
     rows.push({key:JSON.stringify(["CATEGORY_DEFINITION",code]),code,productId:"",category:code,field:"CATEGORY",detail:"Definición",test,production,status:equal?"MATCH":"BLOCKED",reason:equal?"":"CATEGORY_DEFINITION_OUTSIDE_BULK_V2"});
   }
   return rows;
@@ -521,7 +523,7 @@ export function buildDirectCommercialDataset(input:DirectSnapshot,selection:read
       tiers.set(quantity,r.test);
     }
     const offer=old.pricing.value?.offer??null;
-    if(!tiers.has(1)||!validPositivePrice(tiers.get(1)!)||(offer&&offer.unitPrice>=tiers.get(1)!))throw Error("DIRECT_UNIT_PRICE_REQUIRED_OR_OFFER_CONFLICT");
+    if(offer||!tiers.has(1)||!validPositivePrice(tiers.get(1)!))throw Error("DIRECT_UNIT_PRICE_REQUIRED_OR_OFFER_CONFLICT");
     return {...old,pricing:{...old.pricing,value:{tiers:exactTiers([...tiers].map(([minimumQuantity,unitPrice])=>({minimumQuantity,unitPrice}))),offer}}};
   });
   const merchProducts=merch.length?buildDirectMerchandisingDataset(s,merch.map(r=>r.key)).dataset.products:[];

@@ -369,3 +369,116 @@ export function verifyDirectMerchandisingProduct(actual:DirectSnapshot["producti
     actual.productId===expected.productId&&actual.sku===expected.sku&&sameValue(actual.pricing,expected.pricing)&&
     sameValue(actual.content,expected.content)&&sameValue(actual.inventoryPolicy,expected.inventoryPolicy)&&sameValue(actual.inventoryBalances,expected.inventoryBalances);
 }
+
+
+/** SYNC-02B: one field-level commercial ledger and one canonical Bulk V2 plan. */
+export const directCommercialFieldSchema=z.enum(["PRICE","PRIORITY","BADGE","NAME","DESCRIPTION","TRACKED","AVAILABILITY","OFFER","INVENTORY_BALANCE","BARCODE","SUNAT","CATEGORY","IDENTITY"]);
+export type DirectCommercialField=z.infer<typeof directCommercialFieldSchema>;
+const commercialCell=z.union([z.string(),z.number(),z.boolean(),z.array(z.string()),z.null()]);
+export const directCommercialRowSchema=z.object({key:z.string(),code:z.string(),productId:z.string(),category:z.string(),field:directCommercialFieldSchema,detail:z.string(),test:commercialCell,production:commercialCell,status:z.enum(["MATCH","ADD","UPDATE","PROTECTED","BLOCKED","PRODUCTION_ONLY"]),reason:z.string()});
+export type DirectCommercialRow=z.infer<typeof directCommercialRowSchema>;
+type DirectCanonicalProduct=DirectSnapshot["production"]["bulk"]["products"][number];
+type WritableSection="pricing"|"merchandising"|"content"|"inventory-policy";
+export const commercialSection=(field:DirectCommercialField):WritableSection|undefined=>{
+  switch(field){
+    case "PRICE":return "pricing";
+    case "PRIORITY":case "BADGE":return "merchandising";
+    case "NAME":case "DESCRIPTION":return "content";
+    case "TRACKED":case "AVAILABILITY":return "inventory-policy";
+    default:return undefined;
+  }
+};
+export const isDirectCommercialEligible=(r:DirectCommercialRow)=>!!commercialSection(r.field)&&(r.status==="ADD"||r.status==="UPDATE");
+const normalizedCodes=(v:string[])=>new Set(v).size===v.length&&v.every(code=>!!code&&code===code.trim().toLowerCase());
+const jsonCell=(v:unknown):string|null=>v==null?null:JSON.stringify(v);
+export function compareDirectCommercial(input:DirectSnapshot):DirectCommercialRow[]{
+  const s=directSnapshotSchema.parse(input),a=s.test.catalog.products,b=s.production.catalog.products;
+  const rows:DirectCommercialRow[]=compareDirectPrices(s).map(r=>({...r,field:"PRICE",detail:"Cantidad "+r.quantity}));
+  for(const r of compareDirectMerchandising(s)){
+    const source=a.find(p=>p.code===r.code);
+    const tv=s.test.bulk.products.find(p=>p.productId===source?.id)?.merchandising.value;
+    const pv=s.production.bulk.products.find(p=>p.productId===r.productId)?.merchandising.value;
+    const badCodes=!!pv&&!normalizedCodes(pv.manualBadgeCodes)||!!tv&&r.field==="BADGE"&&!normalizedCodes(tv.manualBadgeCodes);
+    rows.push({...r,detail:"",...(badCodes&&r.status==="UPDATE"?{status:"BLOCKED" as const,reason:"BADGE_CODE_NORMALIZATION_UNVERIFIED"}:{})});
+  }
+  const codes=[...new Set([...a,...b].map(p=>p.code).filter(validCode))].sort();
+  for(const code of codes){
+    const ts=a.filter(p=>p.code===code),ps=b.filter(p=>p.code===code),t=ts[0],p=ps[0];
+    const tb=s.test.bulk.products.find(x=>x.productId===t?.id),pb=s.production.bulk.products.find(x=>x.productId===p?.id);
+    const invalid=ts.length!==1||ps.length!==1||a.filter(x=>x.code&&identity(x.code)===identity(code)).length!==1||b.filter(x=>x.code&&identity(x.code)===identity(code)).length!==1||!tb||!pb||!t?.category||!p?.category||t.category.code!==p.category.code||t.status==="ARCHIVED"||p.status==="ARCHIVED"||recoveryExcluded.has(code)||(["barcode","sunatCode"] as const).some(k=>t[k]&&p[k]&&t[k]!==p[k]);
+    const strongerIdentity=!!t?.barcode&&t.barcode===p?.barcode;
+    const nameAligned=t?.name.trim()===p?.name.trim();
+    const identityReason=invalid||(!nameAligned&&!strongerIdentity)?"IDENTITY_UNVERIFIED":"";
+    const add=(field:DirectCommercialField,test:DirectCommercialRow["test"],production:DirectCommercialRow["production"],reason:string,detail="")=>{
+      const equal=sameValue(test,production);
+      rows.push({key:JSON.stringify([code,field,detail]),code,productId:p?.id??"",category:p?.category?.code??t?.category?.code??"",field,detail,test,production,status:equal?"MATCH":reason?"BLOCKED":"UPDATE",reason:equal?"":reason});
+    };
+    if(!tb||!pb||invalid){
+      add("IDENTITY",t?jsonCell({name:t.name,category:t.category?.code??null}):null,p?jsonCell({name:p.name,category:p.category?.code??null}):null,"IDENTITY_UNVERIFIED");
+    }
+    const name=tb?.content.value.name??null,description=tb?.content.value.description??null;
+    const contentReason=identityReason||(!name||name.trim()!==name)?"IDENTITY_OR_CONTENT_UNVERIFIED":"";
+    add("NAME",name,pb?.content.value.name??null,contentReason);
+    add("DESCRIPTION",description,pb?.content.value.description??null,contentReason||((description!==null&&description.trim()!==description)?"CONTENT_NORMALIZATION_UNVERIFIED":""));
+    const tp=tb?.inventoryPolicy.value??null,pp=pb?.inventoryPolicy.value??null;
+    const policyValid=(v:typeof tp)=>!v||((v.availabilityOverride===null||["PREORDER","COMING_SOON","OUT_OF_STOCK"].includes(v.availabilityOverride))&&(v.tracked||v.availabilityOverride===null));
+    const policyReason=identityReason||(!tp?"SOURCE_ABSENT_NO_DELETE":!policyValid(tp)||!policyValid(pp)?"INVENTORY_POLICY_UNVERIFIED":"");
+    add("TRACKED",tp?.tracked??null,pp?.tracked??null,policyReason);
+    add("AVAILABILITY",tp?.availabilityOverride??null,pp?.availabilityOverride??null,policyReason);
+    add("OFFER",jsonCell(tb?.pricing.value?.offer),jsonCell(pb?.pricing.value?.offer),"OFFER_WRITE_REQUIRES_PHYSICAL_PRICE_AND_OFFER_GUARD");
+    add("BARCODE",t?.barcode??null,p?.barcode??null,"IDENTIFICATION_OUTSIDE_BULK_V2");
+    add("SUNAT",t?.sunatCode??null,p?.sunatCode??null,"IDENTIFICATION_OUTSIDE_BULK_V2");
+    add("CATEGORY",t?.category?.code??null,p?.category?.code??null,"CATEGORY_OUTSIDE_BULK_V2","Asignación");
+    const locations=[...new Set([...(tb?.inventoryBalances??[]),...(pb?.inventoryBalances??[])].map(x=>x.locationCode))].sort();
+    for(const loc of locations)add("INVENTORY_BALANCE",jsonCell(tb?.inventoryBalances.find(x=>x.locationCode===loc)?.value),jsonCell(pb?.inventoryBalances.find(x=>x.locationCode===loc)?.value),"STOCK_AND_RESERVATIONS_REQUIRE_OPERATIONAL_HOMOLOGATION",loc);
+  }
+  for(const code of [...new Set([...s.test.catalog.categories,...s.production.catalog.categories].map(c=>c.code))].sort()){
+    const t=s.test.catalog.categories.find(c=>c.code===code),p=s.production.catalog.categories.find(c=>c.code===code);
+    const test=jsonCell(t),production=jsonCell(p),equal=sameValue(test,production);
+    rows.push({key:JSON.stringify(["CATEGORY_DEFINITION",code]),code,productId:"",category:code,field:"CATEGORY",detail:"Definición",test,production,status:equal?"MATCH":"BLOCKED",reason:equal?"":"CATEGORY_DEFINITION_OUTSIDE_BULK_V2"});
+  }
+  return rows;
+}
+export function buildDirectCommercialDataset(input:DirectSnapshot,selection:readonly string[]){
+  const s=directSnapshotSchema.parse(input),keys=new Set(selection);
+  if(!keys.size||keys.size!==selection.length)throw Error("DIRECT_SELECTION_INVALID");
+  const rows=compareDirectCommercial(s).filter(r=>keys.has(r.key));
+  if(rows.length!==keys.size||rows.some(r=>!isDirectCommercialEligible(r)))throw Error("DIRECT_SELECTION_BLOCKED");
+  const prices=rows.filter(r=>r.field==="PRICE"),merch=rows.filter(r=>commercialSection(r.field)==="merchandising");
+  const priceProducts=prices.length?buildDirectPriceDataset(s,prices.map(r=>r.key)).dataset.products:[];
+  const merchProducts=merch.length?buildDirectMerchandisingDataset(s,merch.map(r=>r.key)).dataset.products:[];
+  const ids=[...new Set(rows.map(r=>r.productId))].sort();
+  const products=ids.map(id=>{
+    const old=s.production.bulk.products.find(p=>p.productId===id)!;
+    const chosen=rows.filter(r=>r.productId===id);
+    const pricing=priceProducts.find(p=>p.productId===id)?.pricing??old.pricing;
+    const merchandising=merchProducts.find(p=>p.productId===id)?.merchandising??old.merchandising;
+    const name=chosen.find(r=>r.field==="NAME"),description=chosen.find(r=>r.field==="DESCRIPTION");
+    const content={...old.content,value:{name:name?name.test as string:old.content.value.name,description:description?description.test as string|null:old.content.value.description}};
+    const tracked=chosen.find(r=>r.field==="TRACKED"),availability=chosen.find(r=>r.field==="AVAILABILITY");
+    let inventoryPolicy=old.inventoryPolicy;
+    if(tracked||availability){
+      if(!old.inventoryPolicy.value&&!tracked)throw Error("INVENTORY_NEW_UNIT_REQUIRES_TRACKED");
+      const value={tracked:tracked?tracked.test as boolean:old.inventoryPolicy.value!.tracked,availabilityOverride:availability?availability.test as string|null:old.inventoryPolicy.value?.availabilityOverride??null};
+      if(!value.tracked&&value.availabilityOverride!==null)throw Error("INVENTORY_POLICY_SELECTION_INCOMPATIBLE");
+      inventoryPolicy={...old.inventoryPolicy,value};
+    }
+    return {...old,pricing,merchandising,content,inventoryPolicy};
+  });
+  const units=ids.flatMap(id=>[...new Set(rows.filter(r=>r.productId===id).map(r=>commercialSection(r.field)!))].sort().map(section=>({productId:id,section})));
+  return {dataset:{...s.production.bulk,products},rows,units,summary:{products:ids.length,fields:rows.length,units:units.length,scales:prices.length}};
+}
+export function verifyDirectCommercialProduct(actual:DirectCanonicalProduct,expected:DirectCanonicalProduct,sections:readonly WritableSection[]){
+  const sortTiers=(v:DirectCanonicalProduct["pricing"]["value"])=>v?{...v,tiers:[...v.tiers].sort((a,b)=>a.minimumQuantity-b.minimumQuantity)}:null;
+  const sortBalances=(v:DirectCanonicalProduct["inventoryBalances"])=>[...v].sort((a,b)=>a.locationId.localeCompare(b.locationId));
+  const sortMerch=(v:DirectCanonicalProduct["merchandising"]["value"])=>v?{...v,manualBadgeCodes:badgeList(v.manualBadgeCodes)}:null;
+  return actual.productId===expected.productId&&actual.sku===expected.sku&&
+    actual.pricing.priceListId===expected.pricing.priceListId&&actual.pricing.priceListCode===expected.pricing.priceListCode&&actual.pricing.currency===expected.pricing.currency&&
+    sameValue(sortTiers(actual.pricing.value),sortTiers(expected.pricing.value))&&
+    (sections.includes("pricing")||actual.pricing.baseVersionToken===expected.pricing.baseVersionToken)&&
+    sameValue(sortMerch(actual.merchandising.value),sortMerch(expected.merchandising.value))&&
+    (sections.includes("merchandising")||actual.merchandising.baseVersionToken===expected.merchandising.baseVersionToken)&&
+    sameValue(actual.content.value,expected.content.value)&&(sections.includes("content")||actual.content.baseVersionToken===expected.content.baseVersionToken)&&
+    sameValue(actual.inventoryPolicy.value,expected.inventoryPolicy.value)&&(sections.includes("inventory-policy")||actual.inventoryPolicy.baseVersionToken===expected.inventoryPolicy.baseVersionToken)&&
+    sameValue(sortBalances(actual.inventoryBalances),sortBalances(expected.inventoryBalances));
+}

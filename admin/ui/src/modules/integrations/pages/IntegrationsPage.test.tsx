@@ -58,6 +58,8 @@ describe("INT-01.5 integrations navigation", () => {
     openRoute("/admin/integrations/jung-core");
 
     expect(screen.getByText("Abrir Product Explorer")).toBeInTheDocument();
+    expect(screen.getAllByRole("button",{name:"Consultar TEST y PRODUCCIÓN"})).toHaveLength(1);
+    expect(screen.queryByRole("button",{name:"Consultar ambos entornos"})).not.toBeInTheDocument();
     expect(screen.queryByTestId("sheets-master-panel")).not.toBeInTheDocument();
   });
 

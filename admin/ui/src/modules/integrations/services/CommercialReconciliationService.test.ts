@@ -329,3 +329,53 @@ describe("SYNC-02A prioridad y badges",()=>{
     expect(compareDirectMerchandising(t).every(r=>r.status==="BLOCKED")).toBe(true);
   });
 });
+
+
+import { compareDirectCommercial,buildDirectCommercialDataset,isDirectCommercialEligible,verifyDirectCommercialProduct } from "./CommercialReconciliationService";
+function unifiedFixture(){
+  const s=merchandisingFixture();
+  for(const side of [s.test,s.production]){
+    side.catalog.badgeDefinitions=side.catalog.badgeDefinitions.map(d=>({...d,code:d.code.toLowerCase()}));
+    side.bulk.products[0].merchandising.value!.manualBadgeCodes=side.bulk.products[0].merchandising.value!.manualBadgeCodes.map(c=>c.toLowerCase());
+  }
+  s.test.catalog.products[0].description="Nuevo contenido";
+  s.test.bulk.products[0].content.value.description="Nuevo contenido";
+  return s;
+}
+describe("SYNC-02B unified canonical plan",()=>{
+  it("merges price, priority, badges and content into one product with exact expected units",()=>{
+    const s=unifiedFixture(),rows=compareDirectCommercial(s).filter(isDirectCommercialEligible);
+    const plan=buildDirectCommercialDataset(s,rows.map(r=>r.key));
+    expect(plan.summary).toEqual({products:1,fields:5,units:3,scales:2});
+    expect(plan.units.map(u=>u.section)).toEqual(["content","merchandising","pricing"]);
+    expect(plan.dataset.products[0].content.value.description).toBe("Nuevo contenido");
+    expect(plan.dataset.products[0].merchandising.value).toEqual({priority:8,manualBadgeCodes:["nuevo"]});
+    expect(verifyDirectCommercialProduct(plan.dataset.products[0],plan.dataset.products[0],plan.units.map(u=>u.section))).toBe(true);
+  });
+  it("preserves existing prices while applying priority alone",()=>{
+    const s=unifiedFixture(),p=s.production.bulk.products[0];
+    p.pricing.value={tiers:[{minimumQuantity:1,unitPrice:8}],offer:null};
+    s.production.catalog.products[0].pricing={currency:"PEN",tiers:p.pricing.value.tiers};
+    const rows=compareDirectCommercial(s),key=rows.find(r=>r.field==="PRIORITY")!.key;
+    const plan=buildDirectCommercialDataset(s,[key]);
+    expect(plan.dataset.products[0].pricing).toEqual(p.pricing);
+    expect(plan.dataset.products[0].merchandising.value?.manualBadgeCodes).toEqual(["destacado"]);
+    expect(verifyDirectCommercialProduct({...plan.dataset.products[0],pricing:{...p.pricing,baseVersionToken:"b".repeat(64)}},plan.dataset.products[0],["merchandising"])).toBe(false);
+  });
+  it("shows unsupported differences without making them executable",()=>{
+    const s=unifiedFixture();s.test.catalog.products[0].barcode="123";
+    const rows=compareDirectCommercial(s),r=rows.find(r=>r.field==="BARCODE")!;
+    expect(r.status).toBe("BLOCKED");expect(isDirectCommercialEligible(r)).toBe(false);
+    expect(()=>buildDirectCommercialDataset(s,[r.key])).toThrow("DIRECT_SELECTION_BLOCKED");
+  });
+  it("updates an explicit inventory policy without touching stock balances",()=>{
+    const s=unifiedFixture();
+    s.test.bulk.products[0].inventoryPolicy.value={tracked:true,availabilityOverride:"PREORDER"};
+    s.production.bulk.products[0].inventoryPolicy.value={tracked:true,availabilityOverride:null};
+    const row=compareDirectCommercial(s).find(r=>r.field==="AVAILABILITY")!;
+    const plan=buildDirectCommercialDataset(s,[row.key]);
+    expect(plan.units[0].section).toBe("inventory-policy");
+    expect(plan.dataset.products[0].inventoryPolicy.value).toEqual({tracked:true,availabilityOverride:"PREORDER"});
+    expect(plan.dataset.products[0].inventoryBalances).toEqual(s.production.bulk.products[0].inventoryBalances);
+  });
+});

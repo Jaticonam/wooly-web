@@ -216,7 +216,7 @@ function CoreSyncComparison({ snapshot, onRefresh }: { snapshot: SyncSnapshot; o
 }
 
 
-function CoreSyncReadPanel() {
+export function CoreSyncReadPanel() {
   const [snapshot, setSnapshot] = useState<SyncSnapshot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -409,7 +409,7 @@ export default function IntegrationsPage() {
             <NavLink to="/admin" className="mt-4 inline-block text-sm font-semibold text-cyan-700">
               Abrir Product Explorer
             </NavLink>
-            {import.meta.env.DEV ? <><CoreSyncReadPanel /><CommercialPriceSyncPanel /></> : null}
+            {import.meta.env.DEV ? <CommercialPriceSyncPanel /> : null}
           </section>
         ) : null}
 

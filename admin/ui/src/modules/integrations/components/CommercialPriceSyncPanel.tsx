@@ -1,6 +1,6 @@
 import { useMemo,useState,useRef } from "react";
 import { z } from "zod";
-import { compareCommercial,readCommercialSnapshot,commercialReport,buildRecoveryPreview,revalidateRecoveryPreview,type RecoveryPreview,type TriangleSnapshot,readDirectSnapshot,compareDirectPrices,buildDirectPriceDataset,type DirectSnapshot } from "../services/CommercialReconciliationService";
+import { compareCommercial,readCommercialSnapshot,commercialReport,buildRecoveryPreview,revalidateRecoveryPreview,type RecoveryPreview,type TriangleSnapshot,readDirectSnapshot,compareDirectPrices,buildDirectPriceDataset,compareDirectMerchandising,buildDirectMerchandisingDataset,directMerchandisingRowSchema,type DirectSnapshot } from "../services/CommercialReconciliationService";
 
 // Shared visual styles for this panel; no changes to sync operations.
 const buttonBase = "inline-flex min-h-9 items-center justify-center rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400";
@@ -109,6 +109,72 @@ function DirectCommercialControls(){
   </section>;
 }
 
+const merchandisingSummary=z.object({products:z.number().int().positive(),fields:z.number().int().positive()});
+const merchandisingPreview=directPreviewSchema.omit({rows:true,summary:true}).extend({rows:z.array(directMerchandisingRowSchema),summary:merchandisingSummary});
+const merchandisingReceipt=directReceiptSchema.omit({summary:true}).extend({summary:merchandisingSummary});
+function DirectMerchandisingControls(){
+  const [snapshot,setSnapshot]=useState<DirectSnapshot|null>(null),[selected,setSelected]=useState<string[]>([]);
+  const [query,setQuery]=useState(""),[field,setField]=useState(""),[filter,setFilter]=useState("UPDATE");
+  const [plan,setPlan]=useState<z.infer<typeof merchandisingPreview>|null>(null),[confirmed,setConfirmed]=useState(false);
+  const [receipt,setReceipt]=useState<z.infer<typeof merchandisingReceipt>|null>(null);
+  const [message,setMessage]=useState(""),[busy,setBusy]=useState(false);
+  const inFlight=useRef(false);
+  const rows=useMemo(()=>snapshot?compareDirectMerchandising(snapshot):[],[snapshot]);
+  const visible=rows.filter(r=>(!field||r.field===field)&&(!filter||r.status===filter)&&r.code.toLowerCase().includes(query.trim().toLowerCase()));
+  const label=(v:string)=>v==="PRIORITY"?"Prioridad":"Badges manuales";
+  const show=(v:number|string[]|null)=>v===null?"Sin registro":Array.isArray(v)?v.join(", ")||"Sin badges":String(v);
+  function invalidate(){setPlan(null);setConfirmed(false);setReceipt(null);}
+  function select(keys:string[]){setSelected(keys);invalidate();setMessage("");}
+  async function run(fn:()=>Promise<void>){
+    if(inFlight.current)return;
+    inFlight.current=true;setBusy(true);setMessage("");
+    try{await fn();}catch(e){setMessage(e instanceof Error?e.message:"MERCHANDISING_OPERATION_FAILED");}
+    finally{inFlight.current=false;setBusy(false);}
+  }
+  async function inspect(){await run(async()=>{setSnapshot(null);select([]);setSnapshot(await readDirectSnapshot());});}
+  async function preview(){await run(async()=>{
+    invalidate();
+    if(!snapshot)throw Error("DIRECT_SNAPSHOT_REQUIRED");
+    const expected=buildDirectMerchandisingDataset(snapshot,selected);
+    const result=merchandisingPreview.parse(await directPost("preview",{domain:"MERCHANDISING",selection:selected}));
+    if(result.rows.some(r=>r.status!=="UPDATE")||JSON.stringify(result.rows)!==JSON.stringify(expected.rows)||JSON.stringify(result.summary)!==JSON.stringify(expected.summary)||Date.parse(result.expiresAt)<=Date.now())throw Error("MERCHANDISING_PREVIEW_MISMATCH");
+    setPlan(result);setMessage("CORE validó prioridad y badges. Revise exclusivamente los campos seleccionados.");
+  });}
+  async function apply(){
+    if(!plan||!confirmed||Date.parse(plan.expiresAt)<=Date.now())return;
+    const pending=plan;
+    await run(async()=>{
+      invalidate();setSnapshot(null);setSelected([]);
+      try{
+        const result=merchandisingReceipt.parse(await directPost("apply",{planId:pending.planId,confirmed:true}));
+        if(result.receipt.changeSetId!==pending.changeSetId||result.receipt.appliedUnits!==pending.summary.products||JSON.stringify(result.summary)!==JSON.stringify(pending.summary))throw Error("MERCHANDISING_RECEIPT_MISMATCH");
+        setReceipt(result);setMessage("Aplicación y lectura posterior verificadas. Precios preservados.");
+      }catch(e){throw Error("Aplicación no confirmada. Consulte ambos ambientes antes de repetir. "+(e instanceof Error?e.message:""));}
+    });
+  }
+  return <section aria-label="Sincronización prioridad y badges" className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
+    <h4 className="font-semibold text-slate-900">Prioridad y badges · TEST → PRODUCCIÓN</h4>
+    <p className="text-sm text-slate-600">Insignias manuales homologadas por código, no calculadas. Si no existe una unidad de merchandising, seleccione ambos campos. Los precios y las demás secciones no se modifican.</p>
+    <button type="button" className={primaryButton} disabled={busy} onClick={()=>void inspect()}>Consultar prioridad y badges</button>
+    {message?<p role="status" className={statusClass}>{message}</p>:null}
+    {snapshot?<><p className={statusClass}>{rows.filter(r=>r.field==="PRIORITY"&&r.status==="UPDATE").length} prioridades candidatas · {rows.filter(r=>r.field==="BADGE"&&r.status==="UPDATE").length} badges candidatos · {rows.filter(r=>r.status==="BLOCKED").length} campos bloqueados</p>
+      <div className="grid gap-3 sm:grid-cols-3"><label className={labelClass}>Código <input className={fieldClass} value={query} disabled={busy} onChange={e=>setQuery(e.target.value)}/></label>
+      <label className={labelClass}>Campo <select className={fieldClass} value={field} disabled={busy} onChange={e=>setField(e.target.value)}><option value="">Todos</option><option value="PRIORITY">Prioridad</option><option value="BADGE">Badges manuales</option></select></label>
+      <label className={labelClass}>Estado <select className={fieldClass} value={filter} disabled={busy} onChange={e=>setFilter(e.target.value)}>{["UPDATE","MATCH","BLOCKED",""].map(v=><option key={v} value={v}>{v||"Todos"}</option>)}</select></label></div>
+      <div className="flex flex-wrap gap-2"><button type="button" className={secondaryButton} disabled={busy||!visible.some(r=>r.status==="UPDATE")} onClick={()=>select([...new Set([...selected,...visible.filter(r=>r.status==="UPDATE").map(r=>r.key)])])}>Seleccionar campos elegibles visibles</button><button type="button" className={secondaryButton} disabled={busy} onClick={()=>select([])}>Limpiar selección comercial</button></div>
+      <div className={tableFrame}><table className={tableClass}><thead><tr>{["Seleccionar","Código","Campo","TEST","PRODUCCIÓN","Estado"].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.key}><td><input type="checkbox" aria-label={"Seleccionar "+r.code+" "+label(r.field)} checked={selected.includes(r.key)} disabled={busy||r.status!=="UPDATE"} onChange={e=>select(e.target.checked?[...selected,r.key]:selected.filter(k=>k!==r.key))}/></td><td>{r.code}</td><td>{label(r.field)}</td><td>{show(r.test)}</td><td>{show(r.production)}</td><td>{r.status} {r.reason}</td></tr>)}</tbody></table></div>
+      <p className={statusClass}>Selección: {selected.length} campos de merchandising</p>
+      <button type="button" className={primaryButton} disabled={busy||!selected.length} onClick={()=>void preview()}>Validar prioridad y badges en CORE</button>
+    </>:null}
+    {plan?<div className="space-y-3 rounded-md border border-emerald-200 bg-emerald-50/40 p-3"><p className="break-words text-sm">ChangeSet: {plan.changeSetId} · {plan.summary.products} productos / {plan.summary.fields} campos · Vigente hasta {new Date(plan.expiresAt).toLocaleTimeString()}</p>
+      <div className={tableFrame}><table className={tableClass}><thead><tr><th>Código</th><th>Campo</th><th>Actual PROD</th><th>Nuevo valor</th></tr></thead><tbody>{plan.rows.map(r=><tr key={r.key}><td>{r.code}</td><td>{label(r.field)}</td><td>{show(r.production)}</td><td>{show(r.test)}</td></tr>)}</tbody></table></div>
+      <label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/> Confirmo exclusivamente los campos de merchandising mostrados, incluyendo cambios o retiro de insignias manuales.</label>
+    </div>:null}
+    <button type="button" className={productionButton} disabled={busy||!plan||!confirmed||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void apply()}>Aplicar prioridad y badges a PRODUCCIÓN</button>
+    {receipt?<p role="status" className={statusClass}>Verificado: {receipt.summary.products} productos / {receipt.summary.fields} campos. Aplicación {receipt.receipt.applicationId}</p>:null}
+  </section>;
+}
+
 const labels={PRICE:"Precios",PRODUCT:"Productos",CATEGORY:"Categorías",OFFER:"Ofertas",INVENTORY:"Inventario",PRIORITY:"Prioridades",BADGE:"Insignias"};
 export default function CommercialPriceSyncPanel(){
   const [snapshot,setSnapshot]=useState<TriangleSnapshot|null>(null);
@@ -139,7 +205,7 @@ export default function CommercialPriceSyncPanel(){
   }
   function select(keys:string[]){setSelected(keys);setPreview("");}
   return <section aria-label="Sincronización comercial" className="mt-5 space-y-4 border-t border-slate-200 pt-4">
-    <h3 className="font-semibold">Sincronización comercial</h3><DirectCommercialControls/><h4 className="border-t border-slate-200 pt-4 font-semibold">Revisión histórica (solo lectura)</h4><p className="text-sm text-slate-600">READ_ONLY · DENY_ONLY · Catálogo Maestro original · TEST · PRODUCCIÓN</p>
+    <h3 className="font-semibold">Sincronización comercial</h3><DirectCommercialControls/><DirectMerchandisingControls/><h4 className="border-t border-slate-200 pt-4 font-semibold">Revisión histórica (solo lectura)</h4><p className="text-sm text-slate-600">READ_ONLY · DENY_ONLY · Catálogo Maestro original · TEST · PRODUCCIÓN</p>
     <button type="button" className={secondaryButton} disabled={busy} onClick={()=>void inspect()}>{busy?"Consultando…":"Consultar las tres fuentes"}</button>
     {error?<p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>:null}
     {snapshot?<><p role="status" className={statusClass}>{snapshot.sheet.tabs.length} pestañas · {snapshot.test.products.length} productos TEST · {snapshot.production.products.length} productos PROD · {rows.length} registros de revisión</p>

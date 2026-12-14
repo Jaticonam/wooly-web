@@ -75,7 +75,7 @@ const cat=z.enum(categories);
 const sheetRow=z.object({gid:z.number().int(),rowNumber:z.number().int().min(2),category:cat,code:z.string().nullable(),rawCode:cell,name:cell,description:cell,barcode:cell,sunatCode:cell,prices:z.array(z.object({minimumQuantity:z.number().int().positive(),value:cell})),offer:cell,inventory:z.array(z.object({header:z.string(),value:cell})),priority:cell,badges:cell,duplicateCode:z.boolean(),identityConflict:z.boolean(),issues:z.array(z.string())});
 const sheetTab=z.object({gid:z.number().int(),title:z.string(),category:cat,priceScales:z.array(z.object({minimumQuantity:z.number().int().positive(),header:z.string()})),commercialColumns:z.object({description:z.boolean(),barcode:z.boolean(),sunatCode:z.boolean()}),offerColumnPresent:z.boolean(),inventoryColumns:z.array(z.string()),rows:z.array(sheetRow)});
 const extendedProduct=product.extend({id:z.string().uuid().optional(),updatedAt:z.string().datetime().optional(),description:z.string().nullable(),barcode:z.string().nullable(),sunatCode:z.string().nullable(),category:z.object({code:z.string(),name:z.string()}).nullable(),offer:z.object({unitPrice:z.number(),startsAt:z.string().nullable(),endsAt:z.string().nullable(),status:z.string()}).nullable(),merchandising:z.object({priority:z.number(),badges:z.array(z.object({code:z.string(),label:z.string().nullable(),active:z.boolean()}))}).nullable(),inventory:z.object({tracked:z.boolean().nullable(),availabilityOverride:z.string().nullable(),balances:z.array(z.object({locationCode:z.string(),locationName:z.string(),onHand:z.number(),reserved:z.number(),available:z.number()}))})});
-const extendedEnv=environment.extend({products:z.array(extendedProduct),categories:z.array(z.object({code:z.string(),name:z.string(),slug:z.string(),status:z.string()})),badgeDefinitions:z.array(z.object({code:z.string(),label:z.string(),status:z.string()}))});
+const extendedEnv=environment.extend({products:z.array(extendedProduct),categories:z.array(z.object({code:z.string(),name:z.string(),slug:z.string(),status:z.string()})),badgeDefinitions:z.array(z.object({code:z.string(),label:z.string(),status:z.string(),kind:z.string().optional()}))});
 export const triangleSchema=z.object({success:z.literal(true),contract:z.literal("wooly-commercial-triangle.read.v1"),readOnly:z.literal(true),writeAuthorized:z.literal(false),brand:z.literal("WOOLY"),test:extendedEnv,production:extendedEnv,sheet:z.object({contract:z.literal("wooly-commercial-source.v1"),mode:z.literal("READ_ONLY"),writeAuthorized:z.literal(false),applyAvailable:z.literal(false),brand:z.object({id:z.literal(brandIds.test),slug:z.literal("wooly")}),source:z.object({kind:z.literal("GOOGLE_SHEETS_ORIGINAL"),environment:z.literal("test"),reference:z.string().regex(/^[a-f0-9]{64}$/)}),capturedAt:z.string().datetime(),integrity:z.object({algorithm:z.literal("SHA-256"),scope:z.string(),fingerprint:z.string().regex(/^[a-f0-9]{64}$/)}),tabs:z.array(sheetTab).length(9)})}).superRefine((v,ctx)=>{
   const fail=(message:string)=>ctx.addIssue({code:"custom",message});
   if(v.test.brandId!==brandIds.test||v.production.brandId!==brandIds.production)fail("BRAND_MISMATCH");
@@ -300,4 +300,72 @@ export async function readDirectSnapshot():Promise<DirectSnapshot>{
   const response=await fetch("/wooly-core-sync/direct",{method:"GET",credentials:"same-origin",cache:"no-store",headers:{"X-Wooly-Sync":"1",Accept:"application/json"},signal:AbortSignal.timeout(60000)});
   if(!response.ok)throw Error("DIRECT_READ_HTTP_"+response.status);
   return directSnapshotSchema.parse(await response.json());
+}
+
+
+/** SYNC-02A: field-level merchandising selection; canonical manual codes, never computed badges. */
+const merchandisingValue=canonicalProduct.shape.merchandising.shape.value;
+export const directMerchandisingRowSchema=z.object({
+  key:z.string(),code:z.string(),productId:z.string(),category:z.string(),
+  field:z.enum(["PRIORITY","BADGE"]),test:z.union([z.number(),z.array(z.string()),z.null()]),
+  production:z.union([z.number(),z.array(z.string()),z.null()]),
+  status:z.enum(["MATCH","UPDATE","BLOCKED"]),reason:z.string(),
+});
+export type DirectMerchandisingRow=z.infer<typeof directMerchandisingRowSchema>;
+type MerchandisingValue=z.infer<typeof merchandisingValue>;
+const sameValue=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const badgeList=(v:string[])=>[...v].sort();
+function homologatedBadges(s:DirectSnapshot,codes:string[]){
+  return new Set(codes).size===codes.length&&codes.every(code=>{
+    const t=s.test.catalog.badgeDefinitions.filter(d=>d.code===code);
+    const p=s.production.catalog.badgeDefinitions.filter(d=>d.code===code);
+    return t.length===1&&p.length===1&&t[0].status==="ACTIVE"&&p[0].status==="ACTIVE"&&
+      t[0].label===p[0].label&&!!t[0].kind&&t[0].kind===p[0].kind;
+  });
+}
+export function compareDirectMerchandising(input:DirectSnapshot):DirectMerchandisingRow[]{
+  const s=directSnapshotSchema.parse(input),rows:DirectMerchandisingRow[]=[];
+  const a=s.test.catalog.products,b=s.production.catalog.products;
+  const codes=[...new Set([...a,...b].map(p=>p.code).filter(validCode))].sort();
+  for(const code of codes){
+    const ts=a.filter(p=>p.code===code),ps=b.filter(p=>p.code===code),t=ts[0],p=ps[0];
+    const tb=s.test.bulk.products.find(x=>x.productId===t?.id),pb=s.production.bulk.products.find(x=>x.productId===p?.id);
+    const tv=tb?.merchandising.value??null,pv=pb?.merchandising.value??null;
+    const invalid=ts.length!==1||ps.length!==1||a.filter(x=>x.code&&identity(x.code)===identity(code)).length!==1||
+      b.filter(x=>x.code&&identity(x.code)===identity(code)).length!==1||!tb||!pb||!t?.category||!p?.category||
+      t.category.code!==p.category.code||t.status==="ARCHIVED"||p.status==="ARCHIVED"||t.name.trim()!==p.name.trim()||
+      (["barcode","sunatCode"] as const).some(k=>t[k]&&p[k]&&t[k]!==p[k])||recoveryExcluded.has(code);
+    const validPriority=(v:MerchandisingValue)=>v===null||(Number.isSafeInteger(v.priority)&&v.priority>=0&&v.priority<=2147483647);
+    const coherent=(catalog:typeof t,canonical:MerchandisingValue)=>canonical===null?catalog?.merchandising===null:catalog?.merchandising?.priority===canonical.priority;
+    for(const field of ["PRIORITY","BADGE"] as const){
+      const test=tv===null?null:field==="PRIORITY"?tv.priority:badgeList(tv.manualBadgeCodes);
+      const production=pv===null?null:field==="PRIORITY"?pv.priority:badgeList(pv.manualBadgeCodes);
+      const reason=invalid?"IDENTITY_UNVERIFIED":!validPriority(tv)||!validPriority(pv)||!coherent(t,tv)||!coherent(p,pv)?"MERCHANDISING_UNVERIFIED":sameValue(test,production)?"":tv===null?"SOURCE_ABSENT_NO_DELETE":field==="BADGE"&&!homologatedBadges(s,tv.manualBadgeCodes)?"BADGE_DEFINITION_UNVERIFIED":"";
+      rows.push({key:JSON.stringify([code,field]),code,productId:p?.id??"",category:p?.category?.code??t?.category?.code??"",field,test,production,status:reason?"BLOCKED":sameValue(test,production)?"MATCH":"UPDATE",reason});
+    }
+  }
+  return rows;
+}
+/** Destination tokens and untouched sections are retained. A new merchandising unit requires both fields. */
+export function buildDirectMerchandisingDataset(input:DirectSnapshot,selection:readonly string[]){
+  const s=directSnapshotSchema.parse(input),keys=new Set(selection);
+  if(!keys.size||keys.size!==selection.length)throw Error("DIRECT_SELECTION_INVALID");
+  const rows=compareDirectMerchandising(s).filter(r=>keys.has(r.key));
+  if(rows.length!==keys.size||rows.some(r=>r.status!=="UPDATE"))throw Error("DIRECT_SELECTION_BLOCKED");
+  const ids=[...new Set(rows.map(r=>r.productId))].sort();
+  const products=ids.map(id=>{
+    const current=s.production.bulk.products.find(p=>p.productId===id)!;
+    const chosen=rows.filter(r=>r.productId===id),priority=chosen.find(r=>r.field==="PRIORITY"),badges=chosen.find(r=>r.field==="BADGE");
+    const old=current.merchandising.value;
+    if(!old&&(!priority||!badges))throw Error("MERCHANDISING_NEW_UNIT_REQUIRES_BOTH_FIELDS");
+    const value={priority:priority?priority.test as number:old!.priority,manualBadgeCodes:badges?badges.test as string[]:old!.manualBadgeCodes};
+    return {...current,merchandising:{...current.merchandising,value}};
+  });
+  return {dataset:{...s.production.bulk,products},rows,summary:{products:ids.length,fields:rows.length}};
+}
+export function verifyDirectMerchandisingProduct(actual:DirectSnapshot["production"]["bulk"]["products"][number],expected:DirectSnapshot["production"]["bulk"]["products"][number]){
+  const a=actual.merchandising.value,e=expected.merchandising.value;
+  return !!a&&!!e&&a.priority===e.priority&&sameValue(badgeList(a.manualBadgeCodes),badgeList(e.manualBadgeCodes))&&
+    actual.productId===expected.productId&&actual.sku===expected.sku&&sameValue(actual.pricing,expected.pricing)&&
+    sameValue(actual.content,expected.content)&&sameValue(actual.inventoryPolicy,expected.inventoryPolicy)&&sameValue(actual.inventoryBalances,expected.inventoryBalances);
 }

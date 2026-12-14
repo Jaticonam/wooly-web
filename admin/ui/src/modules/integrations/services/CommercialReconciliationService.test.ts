@@ -283,3 +283,45 @@ describe("DIRECT-01B.1 isolated middleware transport",()=>{
     expect(fetcher.mock.calls.some(([url])=>String(url).includes("google-sheets"))).toBe(false);
   });
 });
+
+
+import { compareDirectMerchandising,buildDirectMerchandisingDataset,verifyDirectMerchandisingProduct } from "./CommercialReconciliationService";
+function merchandisingFixture(){
+  const s=directFixture();
+  for(const [side,priority,codes] of [[s.test,8,["NUEVO"]],[s.production,2,["DESTACADO"]]] as const){
+    side.bulk.products[0].merchandising.value={priority,manualBadgeCodes:[...codes]};
+    side.catalog.products[0].merchandising={priority,badges:[]};
+    side.catalog.badgeDefinitions=[{code:"NUEVO",label:"Nuevo",status:"ACTIVE",kind:"MANUAL"},{code:"DESTACADO",label:"Destacado",status:"ACTIVE",kind:"MANUAL"}];
+  }
+  return s;
+}
+describe("SYNC-02A prioridad y badges",()=>{
+  it("only updates selected priority and preserves the existing manual badges and all other units",()=>{
+    const s=merchandisingFixture(),old=s.production.bulk.products[0];
+    const rows=compareDirectMerchandising(s);
+    expect(rows.map(r=>r.status)).toEqual(["UPDATE","UPDATE"]);
+    const plan=buildDirectMerchandisingDataset(s,[rows[0].key]);
+    expect(plan.summary).toEqual({products:1,fields:1});
+    expect(plan.dataset.products[0]).toEqual({...old,merchandising:{...old.merchandising,value:{priority:8,manualBadgeCodes:["DESTACADO"]}}});
+    expect(verifyDirectMerchandisingProduct(plan.dataset.products[0],plan.dataset.products[0])).toBe(true);
+    expect(verifyDirectMerchandisingProduct({...plan.dataset.products[0],pricing:{...old.pricing,baseVersionToken:"b".repeat(64)}},plan.dataset.products[0])).toBe(false);
+  });
+  it("blocks unhomologated badges, but never copies calculated badges",()=>{
+    const s=merchandisingFixture();s.production.catalog.badgeDefinitions=[];
+    const rows=compareDirectMerchandising(s);
+    expect(rows[0].status).toBe("UPDATE");expect(rows[1].reason).toBe("BADGE_DEFINITION_UNVERIFIED");
+    expect(()=>buildDirectMerchandisingDataset(s,[rows[1].key])).toThrow("DIRECT_SELECTION_BLOCKED");
+  });
+  it("requires both fields to create a previously absent merchandising unit",()=>{
+    const s=merchandisingFixture();s.production.catalog.products[0].merchandising=null;s.production.bulk.products[0].merchandising.value=null;
+    const rows=compareDirectMerchandising(s);
+    expect(()=>buildDirectMerchandisingDataset(s,[rows[0].key])).toThrow("MERCHANDISING_NEW_UNIT_REQUIRES_BOTH_FIELDS");
+    expect(buildDirectMerchandisingDataset(s,rows.map(r=>r.key)).dataset.products[0].merchandising.value).toEqual({priority:8,manualBadgeCodes:["NUEVO"]});
+  });
+  it("blocks absent source deletion and identity mismatch",()=>{
+    const s=merchandisingFixture();s.test.catalog.products[0].merchandising=null;s.test.bulk.products[0].merchandising.value=null;
+    expect(compareDirectMerchandising(s).every(r=>r.status==="BLOCKED")).toBe(true);
+    const t=merchandisingFixture();t.production.catalog.products[0].category={code:"OTHER",name:"Other"};
+    expect(compareDirectMerchandising(t).every(r=>r.status==="BLOCKED")).toBe(true);
+  });
+});

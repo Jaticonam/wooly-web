@@ -6,7 +6,7 @@ import { createServer, loadEnv } from "vite";
 import type { Connect, Plugin, ViteDevServer } from "vite";
 
 import { REPO_ROOT } from "./woolyViteShared";
-import { validateCommercialSheetSource, canonicalBulkV2Schema, directSnapshotSchema, buildDirectPriceDataset } from "../../admin/ui/src/modules/integrations/services/CommercialReconciliationService";
+import { validateCommercialSheetSource, canonicalBulkV2Schema, directSnapshotSchema, buildDirectPriceDataset, buildDirectMerchandisingDataset, verifyDirectMerchandisingProduct } from "../../admin/ui/src/modules/integrations/services/CommercialReconciliationService";
 
 /*
  * W12-03A · Punto de acceso único de desarrollo.
@@ -149,7 +149,7 @@ const commercialProduct = priceProduct.extend({
 async function readCommercialBrand(origin:string,brandId:string,headers:Record<string,string>){
   const base="/catalog-commercial/brands/"+encodeURIComponent(brandId);
   const [config,products]=await Promise.all([
-    readSyncJson(origin,base+"/admin-configuration",headers,envelope(z.object({brandId:z.string(),defaultPriceList:z.object({code:z.string(),currency:z.string()}).nullable(),categories:z.array(z.object({code:z.string(),name:z.string(),slug:z.string(),status:z.string()})),badgeDefinitions:z.array(z.object({code:z.string(),label:z.string(),status:z.string()}))}))),
+    readSyncJson(origin,base+"/admin-configuration",headers,envelope(z.object({brandId:z.string(),defaultPriceList:z.object({code:z.string(),currency:z.string()}).nullable(),categories:z.array(z.object({code:z.string(),name:z.string(),slug:z.string(),status:z.string()})),badgeDefinitions:z.array(z.object({code:z.string(),label:z.string(),status:z.string(),kind:z.string().optional()}))}))),
     readSyncJson(origin,base+"/products",headers,envelope(z.array(commercialProduct))),
   ]);
   if(config.data.brandId!==brandId)throw new CoreSyncReadError(502,"CORE_BRAND_MISMATCH");
@@ -191,7 +191,7 @@ async function createSyncRecord(endpoint: string, headers: Record<string, string
 }
 
 
-const directSelection=z.object({selection:z.array(z.string().min(1).max(300)).min(1).max(1000)}).strict();
+const directSelection=z.object({selection:z.array(z.string().min(1).max(300)).min(1).max(1000),domain:z.enum(["PRICE","MERCHANDISING"]).default("PRICE")}).strict();
 const directConfirmation=z.object({planId:z.string().uuid(),confirmed:z.literal(true)}).strict();
 const bulkPreviewResponse=z.object({changeSet:z.object({id:z.string().uuid(),brandId:z.string().uuid(),contractVersion:z.literal("catalog-bulk-edit.v2"),fingerprint:z.string().regex(/^[a-f0-9]{64}$/),status:z.literal("UPDATE")}),preview:z.object({status:z.literal("UPDATE"),products:z.array(z.object({productId:z.string().uuid(),status:z.enum(["UPDATE","UNCHANGED"]),units:z.array(z.object({section:z.string(),status:z.enum(["UPDATE","UNCHANGED"])}))}))})});
 const bulkApplyResponse=z.object({applicationId:z.string().uuid(),changeSetId:z.string().uuid(),appliedAt:z.string().datetime(),appliedUnits:z.number().int().nonnegative(),replayed:z.boolean()});
@@ -207,17 +207,18 @@ async function postDirectCore<T extends z.ZodTypeAny>(endpoint:string,key:string
   return schema.parse(JSON.parse(raw));
 }
 const directDigest=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const planFingerprint=(plan:ReturnType<typeof buildDirectPriceDataset>)=>directDigest({brand:plan.dataset.brandId,products:plan.dataset.products,rows:plan.rows});
-function validateDirectDiff(result:z.infer<typeof bulkPreviewResponse>,plan:ReturnType<typeof buildDirectPriceDataset>){
+type DirectPlan=ReturnType<typeof buildDirectPriceDataset>|ReturnType<typeof buildDirectMerchandisingDataset>;
+const planFingerprint=(plan:DirectPlan)=>directDigest({brand:plan.dataset.brandId,products:plan.dataset.products,rows:plan.rows});
+function validateDirectDiff(result:z.infer<typeof bulkPreviewResponse>,plan:DirectPlan,section:"pricing"|"merchandising"){
   const expected=new Set(plan.dataset.products.map(p=>p.productId));
   const actual=result.preview.products;
-  if(result.changeSet.brandId!==plan.dataset.brandId||actual.length!==expected.size||new Set(actual.map(p=>p.productId)).size!==expected.size||actual.some(p=>!expected.has(p.productId)||p.status!=="UPDATE"||p.units.filter(u=>u.status==="UPDATE").length!==1||!p.units.some(u=>u.status==="UPDATE"&&u.section==="pricing")))throw new CoreSyncReadError(409,"CORE_BULK_DIFF_UNEXPECTED");
+  if(result.changeSet.brandId!==plan.dataset.brandId||actual.length!==expected.size||new Set(actual.map(p=>p.productId)).size!==expected.size||actual.some(p=>!expected.has(p.productId)||p.status!=="UPDATE"||p.units.filter(u=>u.status==="UPDATE").length!==1||!p.units.some(u=>u.status==="UPDATE"&&u.section===section)))throw new CoreSyncReadError(409,"CORE_BULK_DIFF_UNEXPECTED");
 }
 
 // Exported for the existing isolated integration suite; runtime registration is unchanged.
 export function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction {
   let applying = false;
-  let directPlan: {id:string;session:string;expires:number;selection:string[];fingerprint:string;changeSetId:string;plan:ReturnType<typeof buildDirectPriceDataset>}|undefined;
+  let directPlan: {id:string;session:string;expires:number;selection:string[];domain:"PRICE"|"MERCHANDISING";fingerprint:string;changeSetId:string;plan:DirectPlan}|undefined;
   const prodWriteKey = process.env.WOOLY_CORE_PROD_WRITE_KEY?.trim() ||
     loadEnv(mode, REPO_ROOT, "WOOLY_CORE_PROD_WRITE_KEY").WOOLY_CORE_PROD_WRITE_KEY?.trim();
 
@@ -311,18 +312,20 @@ export function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction
             const session=directDigest([testToken,prodToken]);
             if(route===DIRECT_PREVIEW_PATH){
               directPlan=undefined;
-              const {selection}=directSelection.parse(JSON.parse(raw));
-              const plan=buildDirectPriceDataset(await snapshot(),selection);
+              const {selection,domain}=directSelection.parse(JSON.parse(raw));
+              const current=await snapshot();
+              const plan=domain==="PRICE"?buildDirectPriceDataset(current,selection):buildDirectMerchandisingDataset(current,selection);
               const result=await postDirectCore("/catalog-bulk/brands/"+encodeURIComponent(prodAccess.brand.id)+"/preview",prodWriteKey,plan.dataset,bulkPreviewResponse);
-              validateDirectDiff(result,plan);
-              directPlan={id:randomUUID(),session,expires:Date.now()+5*60*1000,selection,fingerprint:planFingerprint(plan),changeSetId:result.changeSet.id,plan};
+              validateDirectDiff(result,plan,domain==="PRICE"?"pricing":"merchandising");
+              directPlan={id:randomUUID(),session,expires:Date.now()+5*60*1000,selection,domain,fingerprint:planFingerprint(plan),changeSetId:result.changeSet.id,plan};
               return send(200,{success:true,writeAuthorized:true,planId:directPlan.id,changeSetId:directPlan.changeSetId,expiresAt:new Date(directPlan.expires).toISOString(),rows:plan.rows,summary:plan.summary});
             }
             const {planId}=directConfirmation.parse(JSON.parse(raw));
             const pending=directPlan;
             if(!pending||pending.id!==planId||pending.session!==session||pending.expires<=Date.now())throw new CoreSyncReadError(409,"DIRECT_PLAN_EXPIRED_OR_INVALID");
             directPlan=undefined;
-            const fresh=buildDirectPriceDataset(await snapshot(),pending.selection);
+            const current=await snapshot();
+            const fresh=pending.domain==="PRICE"?buildDirectPriceDataset(current,pending.selection):buildDirectMerchandisingDataset(current,pending.selection);
             if(planFingerprint(fresh)!==pending.fingerprint)throw new CoreSyncReadError(409,"DIRECT_PLAN_STALE");
             const receipt=await postDirectCore("/catalog-bulk/change-sets/"+encodeURIComponent(pending.changeSetId)+"/apply",prodWriteKey,{},bulkApplyResponse);
             if(receipt.changeSetId!==pending.changeSetId||receipt.appliedUnits!==pending.plan.summary.products)throw new CoreSyncReadError(502,"DIRECT_APPLY_RECEIPT_UNVERIFIED");
@@ -330,6 +333,7 @@ export function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction
             const verified=pending.plan.dataset.products.every(expected=>{
               const actual=after.production.bulk.products.find(p=>p.productId===expected.productId);
               if(!actual)return false;
+              if(pending.domain==="MERCHANDISING")return verifyDirectMerchandisingProduct(actual,expected);
               const sort=(tiers:{minimumQuantity:number;unitPrice:number}[])=>[...tiers].sort((a,b)=>a.minimumQuantity-b.minimumQuantity);
               return actual.pricing.priceListId===expected.pricing.priceListId&&actual.pricing.value!==null&&expected.pricing.value!==null&&actual.pricing.value.offer===null&&JSON.stringify(sort(actual.pricing.value.tiers))===JSON.stringify(sort(expected.pricing.value.tiers))&&actual.content.baseVersionToken===expected.content.baseVersionToken&&actual.inventoryPolicy.baseVersionToken===expected.inventoryPolicy.baseVersionToken&&actual.merchandising.baseVersionToken===expected.merchandising.baseVersionToken&&JSON.stringify(actual.inventoryBalances.map(x=>[x.locationId,x.baseVersionToken]).sort())===JSON.stringify(expected.inventoryBalances.map(x=>[x.locationId,x.baseVersionToken]).sort());
             });

@@ -113,8 +113,9 @@ export default function ProductsToolbar({
           <input
             type="search"
             value={filters.search}
-            placeholder="Código, nombre, descripción o badge"
+            placeholder="Código, nombre, SKU, etiqueta…"
             aria-label="Buscar productos"
+            title="Busca por código, nombre, descripción, código de barras, SKU, categoría, campaña o etiqueta"
             onChange={(event) =>
               update(
                 "search",

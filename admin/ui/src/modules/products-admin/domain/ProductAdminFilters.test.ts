@@ -141,3 +141,65 @@ describe("ProductAdminFilters", () => {
     ]);
   });
 });
+
+describe("WPM-01B.1 — búsqueda de metadatos comerciales", () => {
+  const catalog: Product[] = [
+    { ...products[0], code: "ROJ-001", badges: ["NUEVO"], sku: "LEGACY-1" },
+    { ...products[1], code: "CJ-002", badges: ["OFERTA"] },
+    products[2],
+  ];
+  const metadata = {
+    categories: [{ id: "flores", name: "Arreglos florales" }],
+    campaigns: [
+      { id: "san-valentin", name: "Día del amor", code: "VAL-26", slug: "san-valentin" },
+      { id: "dia-novia", name: "Día de la novia" },
+      { id: "sin-relacion", name: "Campaña exclusiva" },
+    ],
+    badges: [
+      { code: "NUEVO", label: "Recién llegado" },
+      { code: "OFERTA", label: "Precio especial" },
+      { code: "NO_ASOCIADO", label: "Edición limitada" },
+    ],
+  };
+  const search = (query: string) => filterAdminProducts(catalog,
+    { ...EMPTY_PRODUCT_ADMIN_FILTERS, search: query }, metadata).map(product => product.id);
+
+  it.each([
+    ["arreglos florales", ["FL-001"]],
+    ["flores", ["FL-001"]],
+    ["amor dia", ["FL-001"]],
+    ["VAL-26", ["FL-001"]],
+    ["san-valentin", ["FL-001"]],
+    ["recien llegado", ["FL-001"]],
+    ["NUEVO", ["FL-001"]],
+    ["especial caja", ["CJ-002"]],
+    ["rojas recien amor", ["FL-001"]],
+    ["LEGACY-1", ["FL-001"]],
+    ["campaña exclusiva", []],
+    ["edicion limitada", []],
+  ] as const)("busca %s solo en asociaciones reales", (query, ids) => {
+    expect(search(query)).toEqual(ids);
+  });
+
+  it("permite buscar códigos de etiquetas y campañas sin metadatos auxiliares", () => {
+    expect(filterAdminProducts(catalog, {
+      ...EMPTY_PRODUCT_ADMIN_FILTERS, search: "NUEVO san-valentin",
+    }).map(product => product.id)).toEqual(["FL-001"]);
+  });
+
+  it("preserva los filtros combinados con la búsqueda ampliada", () => {
+    expect(filterAdminProducts(catalog, {
+      ...EMPTY_PRODUCT_ADMIN_FILTERS, search: "recien", categoryId: "cajas",
+    }, metadata)).toEqual([]);
+  });
+
+  it("mantiene prioridad del código exacto sobre metadatos y orden original sin búsqueda", () => {
+    const sameText: Product[] = [
+      { ...catalog[1], badges: ["ROJ-001"] }, catalog[0],
+    ];
+    expect(filterAdminProducts(sameText, {
+      ...EMPTY_PRODUCT_ADMIN_FILTERS, search: "ROJ-001",
+    }, metadata).map(product => product.id)).toEqual(["FL-001", "CJ-002"]);
+    expect(filterAdminProducts(sameText, EMPTY_PRODUCT_ADMIN_FILTERS, metadata)).toEqual(sameText);
+  });
+});

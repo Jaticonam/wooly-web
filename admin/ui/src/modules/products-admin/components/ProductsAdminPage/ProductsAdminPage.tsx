@@ -272,8 +272,12 @@ export default function ProductsAdminPage() {
   }, [products, isReady, publicationReview, publicationSubmitting]);
 
   const filteredProducts = useMemo(
-    () => filterAdminProducts(products, filters),
-    [products, filters],
+    () => filterAdminProducts(products, filters, {
+      categories,
+      campaigns: auth.configuration?.campaigns,
+      badges: auth.configuration?.badgeDefinitions,
+    }),
+    [products, filters, categories, auth.configuration?.campaigns, auth.configuration?.badgeDefinitions],
   );
 
   const visibleProductIds = useMemo(

@@ -65,15 +65,35 @@ const matchesStock = (
   return inventoryState === filter;
 };
 
-// LAB-02B.2 - SEARCH PRO V1
+/** Metadatos de la misma marca autenticada; no generan asociaciones nuevas. */
+export interface ProductAdminSearchMetadata {
+  categories?: readonly { id: string; name: string }[];
+  campaigns?: readonly { id: string; name: string; code?: string; slug?: string }[];
+  badges?: readonly { code: string; label: string }[];
+}
+
+// WPM-01B.1 — SEARCH PRO V2
 export function filterAdminProducts(
   products: readonly Product[],
   filters: ProductAdminFilterState,
+  metadata: ProductAdminSearchMetadata = {},
 ): Product[] {
   const search = normalizeSearch(filters.search);
   const terms = search.split(/\s+/).filter(Boolean);
   const categoryId = normalizeSearch(filters.categoryId);
   const campaignId = normalizeCampaignLookupKey(filters.campaignId);
+
+  // Construir índices una sola vez por consulta, no por producto.
+  const categoryNames = new Map((metadata.categories ?? []).map(
+    (category) => [normalizeSearch(category.id), normalizeSearch(category.name)],
+  ));
+  const campaignNames = new Map((metadata.campaigns ?? []).map(
+    (campaign) => [normalizeCampaignLookupKey(campaign.id),
+      [campaign.name, campaign.code, campaign.slug].map(normalizeSearch).join(" ")],
+  ));
+  const badgeNames = new Map((metadata.badges ?? []).map(
+    (badge) => [normalizeSearch(badge.code), normalizeSearch(badge.label)],
+  ));
 
   const matches = products.flatMap((product, index) => {
     const policy = resolveProductCommercialPolicy(product);
@@ -84,12 +104,26 @@ export function filterAdminProducts(
     const title = normalizeSearch(product.title);
     const description = normalizeSearch(product.description);
 
+    const category = normalizeSearch(product.category);
+    const campaignTerms = (product.campaigns ?? []).flatMap((id) => [
+      normalizeSearch(id),
+      campaignNames.get(normalizeCampaignLookupKey(id)) ?? "",
+    ]);
+    const badgeTerms = (product.badges ?? []).flatMap((badge) => [
+      normalizeSearch(badge),
+      badgeNames.get(normalizeSearch(badge)) ?? "",
+    ]);
+
     const searchableText = [
       code,
       barcode,
       sku,
       title,
       description,
+      category,
+      categoryNames.get(category) ?? "",
+      ...campaignTerms,
+      ...badgeTerms,
     ].join(" ");
 
     // Cada termino debe aparecer; su orden no importa.

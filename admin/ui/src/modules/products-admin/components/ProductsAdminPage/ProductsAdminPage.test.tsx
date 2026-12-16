@@ -604,3 +604,34 @@ it("muestra hora de lectura real y la conserva como anterior si falla la consult
   expect(view.container.querySelector("time")).toHaveAttribute("datetime", new Date(timestamp).toISOString());
   expect(button).toBeEnabled();
 });
+
+it("busca etiquetas y nombres de campaña con metadatos de la marca autenticada", () => {
+  const auth = useAdminAuth();
+  vi.mocked(useAdminAuth).mockReturnValue({
+    ...auth,
+    configuration: {
+      ...auth.configuration!,
+      badgeDefinitions: [{
+        id: "badge-1", code: "NUEVO", label: "Recién llegado", icon: null,
+        kind: "COMMERCIAL", themeToken: null, priority: 0, status: "ACTIVE",
+      }],
+    },
+  });
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data: [{
+      id: "p1", code: "PEL-001", title: "Oso", description: "", category: "peluches",
+      price_1: 20, img: "", status: "borrador", badges: ["NUEVO"], campaigns: ["campaign"],
+    }, {
+      id: "p2", code: "PEL-002", title: "Otro oso", description: "", category: "peluches",
+      price_1: 10, img: "", status: "borrador",
+    }],
+    categories: [{ id: "peluches", name: "Peluches" }],
+    isLoading: false, isFullCatalogLoaded: true, error: null, reload: vi.fn(),
+  });
+  render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  const input = screen.getByRole("searchbox", { name: "Buscar productos" });
+  fireEvent.change(input, { target: { value: "recien campaña core" } });
+  expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:1");
+  fireEvent.change(input, { target: { value: "no existe" } });
+  expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:0");
+});

@@ -3,7 +3,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import {
   Boxes, ChevronDown, PanelLeftClose, PanelLeftOpen, ClipboardList,
   Database, Files, Images, KanbanSquare, List, LogOut, Megaphone,
-  Settings2, Sheet, ShieldCheck, Store, Workflow, ExternalLink,
+  Settings2, Sheet, ShieldCheck, Store, Workflow, ExternalLink, LayoutDashboard,
 } from "lucide-react";
 import { useOptionalAdminAuth } from "@/modules/admin-auth/context/AdminAuthContext";
 import "./AdminShell.css";
@@ -60,6 +60,13 @@ export default function AdminShell({
         </div>
 
         <nav className="wooly-admin-shell__navigation" aria-label="Wooly Admin">
+          <div className="wooly-admin-shell__navSection">
+            <p className="wooly-admin-shell__sectionTitle">GENERAL</p>
+            <NavLink to="/admin/dashboard" end className={itemClass} title="Dashboard">
+              <span className="wooly-admin-shell__navIcon"><LayoutDashboard size={19} strokeWidth={2} aria-hidden="true" /></span>
+              <span className="wooly-admin-shell__navLabel">Dashboard</span>
+            </NavLink>
+          </div>
           <div className="wooly-admin-shell__navSection">
             <p className="wooly-admin-shell__sectionTitle">OPERACIONES COMERCIALES</p>
             <NavLink to="/admin" end className={itemClass} title="Productos">
@@ -193,9 +200,9 @@ export default function AdminShell({
             {subtitle ? <small>{subtitle}</small> : null}
             {adminAuth?.status === "authenticated" ? (
               <>
-                <div className="wooly-admin-shell__coreStatus">
+                <div className="wooly-admin-shell__coreStatus" aria-label="Sesión validada" title="Sesión validada; no implica disponibilidad actual de CORE">
                   <ShieldCheck size={14} strokeWidth={2} aria-hidden="true" />
-                  <span>CORE conectado</span>
+                  <span>Sesión validada</span>
                 </div>
                 <div className="wooly-admin-shell__account">
                   <span>{adminAuth.session?.user.displayName}</span>

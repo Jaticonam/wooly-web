@@ -20,6 +20,14 @@ describe("AdminShell 2.0 / W-SIDEBAR-01", () => {
     expect(screen.queryByText("Sistema")).not.toBeInTheDocument();
   });
 
+  it("incorpora Dashboard sin cambiar la entrada histórica de Productos", () => {
+    renderAt("/admin/dashboard");
+    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/admin/dashboard");
+    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveClass("is-active");
+    expect(screen.getByRole("link", { name: "Productos" })).toHaveAttribute("href", "/admin");
+    expect(screen.getByRole("link", { name: "Productos" })).not.toHaveClass("is-active");
+  });
+
   it("conserva Configuración y no activa Productos en datos maestros", () => {
     renderAt("/admin/configuracion/catalogo");
     expect(screen.getByRole("link", { name: "Configuración" })).toHaveClass("is-active");

@@ -48,6 +48,10 @@ import AdminProtectedRoute from "@/modules/admin-auth/components/AdminProtectedR
  * sigan siendo válidos sin reescritura.
  */
 
+const AdminDashboard = lazy(
+  () => import("@/modules/admin-dashboard/AdminDashboard"),
+);
+
 const OrdersWorkspace = lazy(() => import("@/modules/orders-admin/components/OrdersWorkspace"));
 
 const ProductsAdminPage = lazy(
@@ -169,6 +173,7 @@ export default function App() {
                         }
                       />
 
+                      <Route path="/admin/dashboard" element={<AdminDashboard />} />
                       <Route path="/admin/campanas" element={<CampaignsAdminPage />} />
                       <Route path="/admin/pedidos" element={<OrdersWorkspace />} />
                       <Route path="/admin/pedidos/tablero" element={<OrdersWorkspace />} />

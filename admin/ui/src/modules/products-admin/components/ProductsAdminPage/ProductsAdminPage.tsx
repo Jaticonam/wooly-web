@@ -74,6 +74,22 @@ import "./ProductsAdminPage.css";
 import ProductCommercialEditor from "../ProductDetailDrawer/ProductCommercialEditor";
 import "./ProductExplorerVisualV2.css";
 
+const METRIC_FILTERS = {
+  total: EMPTY_PRODUCT_ADMIN_FILTERS,
+  published: { ...EMPTY_PRODUCT_ADMIN_FILTERS, status: "publicado" },
+  preparing: { ...EMPTY_PRODUCT_ADMIN_FILTERS, status: "borrador" },
+  outOfStock: { ...EMPTY_PRODUCT_ADMIN_FILTERS, stock: "out" },
+} as const satisfies Record<string, ProductAdminFilterState>;
+
+type MetricKey = keyof typeof METRIC_FILTERS;
+
+function matchesMetricFilter(filters: ProductAdminFilterState, metric: MetricKey): boolean {
+  const target = METRIC_FILTERS[metric];
+  return !filters.search.trim() && filters.categoryId === target.categoryId &&
+    filters.campaignId === target.campaignId && filters.stock === target.stock &&
+    filters.status === target.status;
+}
+
 function normalizedStatus(product: Product): string {
   return String(product.status ?? "")
     .trim()
@@ -300,23 +316,29 @@ export default function ProductsAdminPage() {
   );
 
   const summary = useMemo(() => {
-    const published = products.filter(
-      (product) => normalizedStatus(product) === "publicado",
-    ).length;
-
-    const preparing = products.filter((product) => normalizedStatus(product) === "borrador").length;
-
-    const outOfStock = products.filter(
-      (product) => resolveProductAdminOperationalState(product).inventoryState === "out",
-    ).length;
-
-    return {
-      total: products.length,
-      published,
-      preparing,
-      outOfStock,
-    };
+    const result = { total: products.length, published: 0, preparing: 0, outOfStock: 0 };
+    for (const product of products) {
+      const state = resolveProductAdminOperationalState(product);
+      if (state.policy.status === "publicado") result.published += 1;
+      if (state.policy.status === "borrador") result.preparing += 1;
+      if (state.inventoryState === "out") result.outOfStock += 1;
+    }
+    return result;
   }, [products]);
+
+  const metricCards = [
+    { key: "total", label: "Total", action: "Ver todos los productos", icon: Boxes, tone: "" },
+    { key: "published", label: "Publicados", action: "Filtrar productos publicados", icon: PackageCheck, tone: "is-positive" },
+    { key: "preparing", label: "En preparación", action: "Filtrar productos en preparación", icon: PackageOpen, tone: "is-warning" },
+    { key: "outOfStock", label: "Sin stock", action: "Filtrar productos sin stock", icon: PackageX, tone: "is-danger" },
+  ] as const;
+
+  const applyMetricFilter = (metric: MetricKey) => {
+    if (!catalogActionsReady) return;
+    // Los indicadores muestran cifras globales: reemplazar todos los filtros
+    // hace coincidir la cifra con el resultado, sin tocar selección ni orden.
+    setFilters({ ...METRIC_FILTERS[metric] });
+  };
 
   const toggleProductSelection = (product: Product) => {
     if (!catalogActionsReady || !products.some(current => current.id === product.id)) return;
@@ -423,57 +445,30 @@ export default function ProductsAdminPage() {
 
 
         <section className="products-admin-page__metrics" aria-label="Resumen de productos">
-          <article className="products-admin-page__metric is-total">
-            <div className="products-admin-page__metricIcon" aria-hidden="true">
-              <Boxes size={18} strokeWidth={1.9} />
-            </div>
-
-            <div>
-              <span>Total</span>
-
-              <strong>{isReady ? summary.total : "—"}</strong>
-              <small className="products-admin-page__metricDetail">Productos registrados</small>
-            </div>
-          </article>
-
-          <article className="products-admin-page__metric">
-            <div className="products-admin-page__metricIcon is-positive" aria-hidden="true">
-              <PackageCheck size={18} strokeWidth={1.9} />
-            </div>
-
-            <div>
-              <span>Publicados</span>
-
-              <strong>{isReady ? summary.published : "—"}</strong>
-              <small className="products-admin-page__metricDetail">{isReady && summary.total > 0 ? Math.round((summary.published / summary.total) * 100) + "% del total" : "—"}</small>
-            </div>
-          </article>
-
-          <article className="products-admin-page__metric">
-            <div className="products-admin-page__metricIcon is-warning" aria-hidden="true">
-              <PackageOpen size={18} strokeWidth={1.9} />
-            </div>
-
-            <div>
-              <span>En preparación</span>
-
-              <strong>{isReady ? summary.preparing : "—"}</strong>
-              <small className="products-admin-page__metricDetail">{isReady && summary.total > 0 ? Math.round((summary.preparing / summary.total) * 100) + "% del total" : "—"}</small>
-            </div>
-          </article>
-
-          <article className="products-admin-page__metric">
-            <div className="products-admin-page__metricIcon is-danger" aria-hidden="true">
-              <PackageX size={18} strokeWidth={1.9} />
-            </div>
-
-            <div>
-              <span>Sin stock</span>
-
-              <strong>{isReady ? summary.outOfStock : "—"}</strong>
-              <small className="products-admin-page__metricDetail">{isReady && summary.total > 0 ? Math.round((summary.outOfStock / summary.total) * 100) + "% del total" : "—"}</small>
-            </div>
-          </article>
+          {metricCards.map(({ key, label, action, icon: MetricIcon, tone }) => (
+            <button
+              key={key}
+              type="button"
+              className={`products-admin-page__metric${key === "total" ? " is-total" : ""}`}
+              aria-label={`${action}: ${isReady ? summary[key] : "sin verificar"}`}
+              aria-pressed={isReady && matchesMetricFilter(filters, key)}
+              title={`${action}. Reemplaza los filtros actuales.`}
+              disabled={!catalogActionsReady}
+              onClick={() => applyMetricFilter(key)}
+            >
+              <span className={`products-admin-page__metricIcon ${tone}`} aria-hidden="true">
+                <MetricIcon size={18} strokeWidth={1.9} />
+              </span>
+              <span className="products-admin-page__metricBody">
+                <span>{label}</span>
+                <strong>{isReady ? summary[key] : "—"}</strong>
+                <small className="products-admin-page__metricDetail">
+                  {key === "total" ? "Productos registrados" :
+                    isReady && summary.total > 0 ? Math.round((summary[key] / summary.total) * 100) + "% del total" : "—"}
+                </small>
+              </span>
+            </button>
+          ))}
         </section>
 
         <ProductsToolbar

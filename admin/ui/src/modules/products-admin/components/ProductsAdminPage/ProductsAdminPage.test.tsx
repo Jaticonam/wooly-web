@@ -204,7 +204,7 @@ describe("ProductsAdminPage", () => {
     expect(screen.queryByText("Actualizar datos")).not.toBeInTheDocument();
     expect(screen.queryByText("Google Sheets")).not.toBeInTheDocument();
     expect(screen.queryByText("Sincronización real")).not.toBeInTheDocument();
-    const metric = screen.getByText("Sin stock").closest("article")!;
+    const metric = screen.getByText("Sin stock").closest("button")!;
     expect(within(metric).getByText("1")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Actualizar productos" }));
     const updating = screen.getByRole("button", { name: "Actualizar productos" });
@@ -562,8 +562,12 @@ it.each(["loading", "error", "unverified"] as const)("no presenta ceros ni opera
     error: state === "error" ? new Error("CORE offline") : null, reload: vi.fn(),
   });
   render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
-  expect(within(screen.getByText("Total").closest("article")!).getByText("—")).toBeInTheDocument();
+  expect(within(screen.getByText("Total").closest("button")!).getByText("—")).toBeInTheDocument();
   expect(screen.getByLabelText("Resumen de resultados")).toHaveTextContent("— resultados");
+  for (const metric of within(screen.getByRole("region", { name: "Resumen de productos" })).getAllByRole("button")) {
+    expect(metric).toBeDisabled();
+    expect(metric).toHaveAttribute("aria-pressed", "false");
+  }
   expect(screen.getByRole("button", { name: "Seleccionar visibles" })).toBeDisabled();
   expect(screen.getByRole("button", { name: /Preparar catálogo/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: /Publicar seleccionados/ })).toBeDisabled();
@@ -577,7 +581,7 @@ it("muestra cero solo con una lectura de catálogo vacía confirmada", () => {
     data: [], categories: [], isLoading: false, isFullCatalogLoaded: true, error: null, reload: vi.fn(),
   });
   render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
-  expect(within(screen.getByText("Total").closest("article")!).getByText("0")).toBeInTheDocument();
+  expect(within(screen.getByText("Total").closest("button")!).getByText("0")).toBeInTheDocument();
   expect(screen.getByLabelText("Resumen de resultados")).toHaveTextContent("0 resultados");
   expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:0");
 });
@@ -665,5 +669,56 @@ it("ordena resultados sin alterar filtros ni selección y conserva el orden al c
   }
   fireEvent.change(screen.getByLabelText("Ordenar productos"), { target: { value: "relevance" } });
   expect(order()).toEqual(["Publicar high", "Publicar low"]);
+  expect(publishAdminProduct).not.toHaveBeenCalled();
+});
+
+it("aplica indicadores globales coherentes con los resultados, conserva selección y orden y permite volver a Total", () => {
+  const base: Product = {
+    id: "published", code: "PEL-1", title: "Oso publicado", description: "",
+    category: "peluches", price_1: 20, stock: 10, img: "/oso.jpg", status: " PUBLICADO ",
+  };
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data: [
+      base,
+      { ...base, id: "draft", title: "Oso borrador", status: "borrador", stock: null },
+      { ...base, id: "out", title: "Caja agotada", category: "cajas", status: "agotado", stock: 0 },
+      { ...base, id: "unknown", title: "Caja sin inventario", category: "cajas", status: "oculto", stock: null },
+      { ...base, id: "archived", status: "archived" },
+    ],
+    categories: [{ id: "peluches", name: "Peluches" }, { id: "cajas", name: "Cajas" }],
+    isLoading: false, isFullCatalogLoaded: true, error: null, reload: vi.fn(),
+  });
+  render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  const total = screen.getByRole("button", { name: "Ver todos los productos: 4" });
+  const published = screen.getByRole("button", { name: "Filtrar productos publicados: 1" });
+  const draft = screen.getByRole("button", { name: "Filtrar productos en preparación: 1" });
+  const out = screen.getByRole("button", { name: "Filtrar productos sin stock: 1" });
+  expect(total).toHaveAttribute("aria-pressed", "true");
+
+  fireEvent.change(screen.getByLabelText("Filtrar por categoría"), { target: { value: "peluches" } });
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
+  fireEvent.change(screen.getByLabelText("Ordenar productos"), { target: { value: "price-desc" } });
+  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar productos" }), { target: { value: "no coincide" } });
+  expect(total).toHaveAttribute("aria-pressed", "false");
+
+  for (const [button, status, stock] of [
+    [published, "publicado", "all"], [draft, "borrador", "all"], [out, "all", "out"],
+  ] as const) {
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:1");
+    expect(screen.getByLabelText("Filtrar por estado")).toHaveValue(status);
+    expect(screen.getByLabelText("Filtrar por stock")).toHaveValue(stock);
+    expect(screen.getByLabelText("Filtrar por categoría")).toHaveValue("");
+    expect(screen.getByRole("searchbox", { name: "Buscar productos" })).toHaveValue("");
+    expect(screen.getByLabelText("Ordenar productos")).toHaveValue("price-desc");
+    expect(screen.getByText("2 seleccionados")).toBeInTheDocument();
+  }
+  fireEvent.click(total);
+  expect(total).toHaveAttribute("aria-pressed", "true");
+  expect(out).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:4");
+  expect(screen.getByLabelText("Filtrar por stock")).toHaveValue("all");
+  expect(screen.getByLabelText("Filtrar por estado")).toHaveValue("all");
   expect(publishAdminProduct).not.toHaveBeenCalled();
 });

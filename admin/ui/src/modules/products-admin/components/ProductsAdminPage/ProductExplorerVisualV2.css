@@ -54,8 +54,8 @@
 .products-admin-page__metricIcon.is-warning { background: var(--wooly-ui-warning-bg); color: var(--wooly-ui-warning-text); }
 .products-admin-page__metricIcon.is-danger { background: var(--wooly-ui-danger-bg); color: var(--wooly-ui-danger-text); }
 .products-admin-page__metricIcon svg { display: block; width: 20px; height: 20px; }
-.products-admin-page__metric > div:last-child { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 3px; }
-.products-admin-page__metric span { color: var(--wooly-ui-muted); font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
+.products-admin-page__metric > .products-admin-page__metricBody { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 3px; }
+.products-admin-page__metricBody > span { color: var(--wooly-ui-muted); font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
 .products-admin-page__metric strong { color: var(--wooly-ui-ink); font-size: 26px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .products-admin-page__metricDetail { color: var(--wooly-ui-muted); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 
@@ -240,3 +240,24 @@
 
 /* WPM-01B.2 — control de orden independiente de la vista. */
 .products-admin-page .products-toolbar__sort { flex: 1 1 166px; min-width: 0; }
+
+/* WPM-01B.3 — indicadores como filtros rápidos accesibles. */
+button.products-admin-page__metric {
+  appearance: none; width: 100%; text-align: left; cursor: pointer;
+  font: inherit; transition: border-color 120ms ease, background-color 120ms ease;
+}
+button.products-admin-page__metric:hover:not(:disabled) {
+  border-color: var(--wooly-ui-action);
+}
+button.products-admin-page__metric[aria-pressed="true"] {
+  border-color: var(--wooly-ui-action);
+  box-shadow: inset 0 0 0 1px var(--wooly-ui-action);
+  background: var(--wooly-ui-brand-soft);
+}
+button.products-admin-page__metric:focus-visible {
+  outline: 2px solid var(--wooly-ui-focus); outline-offset: 2px;
+}
+button.products-admin-page__metric:disabled { cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  button.products-admin-page__metric { transition: none; }
+}

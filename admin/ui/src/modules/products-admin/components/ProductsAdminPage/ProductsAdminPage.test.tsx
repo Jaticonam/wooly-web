@@ -635,3 +635,35 @@ it("busca etiquetas y nombres de campaña con metadatos de la marca autenticada"
   fireEvent.change(input, { target: { value: "no existe" } });
   expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:0");
 });
+
+it("ordena resultados sin alterar filtros ni selección y conserva el orden al cambiar de vista", () => {
+  const base: Product = {
+    id: "high", code: "P-2", title: "Oso grande", description: "",
+    category: "peluches", price_1: 30, stock: 3, img: "", status: "borrador",
+  };
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data: [base,
+      { ...base, id: "low", code: "P-1", title: "Oso pequeño", price_1: 10 },
+      { ...base, id: "box", code: "C-1", title: "Caja", category: "cajas", price_1: 5 }],
+    categories: [{ id: "peluches", name: "Peluches" }, { id: "cajas", name: "Cajas" }],
+    isLoading: false, isFullCatalogLoaded: true, error: null, reload: vi.fn(),
+  });
+  render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  const order = () => within(screen.getByTestId("product-explorer"))
+    .getAllByRole("button", { name: /^Publicar / }).map(button => button.textContent?.trim());
+  fireEvent.change(screen.getByLabelText("Filtrar por categoría"), { target: { value: "peluches" } });
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
+  expect(order()).toEqual(["Publicar high", "Publicar low"]);
+  fireEvent.change(screen.getByLabelText("Ordenar productos"), { target: { value: "price-asc" } });
+  expect(order()).toEqual(["Publicar low", "Publicar high"]);
+  expect(screen.getByText("2 seleccionados")).toBeInTheDocument();
+  expect(screen.getByLabelText("Filtrar por categoría")).toHaveValue("peluches");
+  for (const view of ["Filas", "Tabla"]) {
+    fireEvent.click(screen.getByRole("button", { name: view }));
+    expect(order()).toEqual(["Publicar low", "Publicar high"]);
+    expect(screen.getByLabelText("Ordenar productos")).toHaveValue("price-asc");
+  }
+  fireEvent.change(screen.getByLabelText("Ordenar productos"), { target: { value: "relevance" } });
+  expect(order()).toEqual(["Publicar high", "Publicar low"]);
+  expect(publishAdminProduct).not.toHaveBeenCalled();
+});

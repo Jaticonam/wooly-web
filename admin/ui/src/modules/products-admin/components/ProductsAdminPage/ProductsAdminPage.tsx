@@ -33,6 +33,7 @@ import { useAdminProducts } from "../../hooks/useAdminProducts";
 import ProductAdminExplorer from "@/modules/products-admin/components/ProductAdminExplorer/ProductAdminExplorer";
 import ProductDetailDrawer from "@/modules/products-admin/components/ProductDetailDrawer/ProductDetailDrawer";
 import ProductsToolbar from "@/modules/products-admin/components/ProductsToolbar/ProductsToolbar";
+import { DEFAULT_PRODUCT_ADMIN_SORT, sortAdminProducts, type ProductAdminSort } from "../../domain/ProductAdminSort";
 
 import {
   EMPTY_PRODUCT_ADMIN_FILTERS,
@@ -86,6 +87,7 @@ export default function ProductsAdminPage() {
 
 
   const [filters, setFilters] = useState<ProductAdminFilterState>(EMPTY_PRODUCT_ADMIN_FILTERS);
+  const [sort, setSort] = useState<ProductAdminSort>(DEFAULT_PRODUCT_ADMIN_SORT);
 
   const [viewMode, setViewMode] = useState<ProductAdminViewMode>("grid");
 
@@ -279,6 +281,8 @@ export default function ProductsAdminPage() {
     }),
     [products, filters, categories, auth.configuration?.campaigns, auth.configuration?.badgeDefinitions],
   );
+
+  const orderedProducts = useMemo(() => sortAdminProducts(filteredProducts, sort), [filteredProducts, sort]);
 
   const visibleProductIds = useMemo(
     () => filteredProducts.map((product) => product.id),
@@ -484,6 +488,8 @@ export default function ProductsAdminPage() {
           columns={columns}
           hasActiveFilters={hasActiveProductAdminFilters(filters)}
           onFiltersChange={setFilters}
+          sort={sort}
+          onSortChange={setSort}
           onViewModeChange={setViewMode}
           onDensityChange={setDensity}
           onToggleColumn={toggleColumn}
@@ -558,7 +564,7 @@ export default function ProductsAdminPage() {
         {publishSuccess && <p role="status">{publishSuccess}</p>}
         {!publicationReview && publishError && <p role="alert">{publishError}</p>}
         {isReady ? <ProductAdminExplorer
-          products={filteredProducts}
+          products={orderedProducts}
           campaigns={campaigns}
           isReady={isReady}
           isCatalogEmpty={products.length === 0}

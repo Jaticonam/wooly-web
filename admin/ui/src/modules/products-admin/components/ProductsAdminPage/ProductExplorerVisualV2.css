@@ -237,3 +237,6 @@
   .products-admin-page__refreshButton .is-refreshing { animation: wooly-product-refresh-spin 1s linear infinite; }
 }
 @keyframes wooly-product-refresh-spin { to { transform: rotate(360deg); } }
+
+/* WPM-01B.2 — control de orden independiente de la vista. */
+.products-admin-page .products-toolbar__sort { flex: 1 1 166px; min-width: 0; }

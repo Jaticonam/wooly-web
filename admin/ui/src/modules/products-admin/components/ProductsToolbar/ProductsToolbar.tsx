@@ -30,6 +30,8 @@ import type {
   ProductAdminViewMode,
 } from "@/modules/products-admin/domain/ProductAdminViewMode";
 
+import { PRODUCT_ADMIN_SORT_OPTIONS, type ProductAdminSort } from "../../domain/ProductAdminSort";
+
 import "./ProductsToolbar.css";
 
 interface ProductsToolbarProps {
@@ -43,6 +45,8 @@ interface ProductsToolbarProps {
   density: ProductAdminDensity;
   columns: ProductAdminColumnVisibility;
   hasActiveFilters: boolean;
+  sort: ProductAdminSort;
+  onSortChange: (sort: ProductAdminSort) => void;
   onFiltersChange: (
     filters: ProductAdminFilterState,
   ) => void;
@@ -69,6 +73,8 @@ export default function ProductsToolbar({
   density,
   columns,
   hasActiveFilters,
+  sort,
+  onSortChange,
   onFiltersChange,
   onViewModeChange,
   onDensityChange,
@@ -283,6 +289,22 @@ export default function ProductsToolbar({
           </label>
         </div>
       </details>
+
+      <label className="products-toolbar__field products-toolbar__sort">
+        <span className="products-toolbar__label">Ordenar por</span>
+        <select
+          aria-label="Ordenar productos"
+          value={sort}
+          onChange={(event) => {
+            const option = PRODUCT_ADMIN_SORT_OPTIONS.find(item => item.value === event.target.value);
+            if (option) onSortChange(option.value);
+          }}
+        >
+          {PRODUCT_ADMIN_SORT_OPTIONS.map(option => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
 
       <div className="products-toolbar__field products-toolbar__viewField">
         <span className="products-toolbar__label">

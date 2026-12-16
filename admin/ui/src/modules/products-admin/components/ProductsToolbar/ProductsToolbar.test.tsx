@@ -1,6 +1,7 @@
 import {
   render,
   screen,
+  fireEvent,
 } from "@testing-library/react";
 
 import {
@@ -23,9 +24,11 @@ import type {
 } from "@/modules/products-admin/domain/ProductAdminViewMode";
 
 import ProductsToolbar from "./ProductsToolbar";
+import { PRODUCT_ADMIN_SORT_OPTIONS } from "../../domain/ProductAdminSort";
 
 function renderToolbar(
   viewMode: ProductAdminViewMode,
+  onSortChange = vi.fn(),
 ) {
   return render(
     <ProductsToolbar
@@ -39,6 +42,8 @@ function renderToolbar(
       density="comfortable"
       columns={DEFAULT_PRODUCT_ADMIN_COLUMNS}
       hasActiveFilters={false}
+      sort="relevance"
+      onSortChange={onSortChange}
       onFiltersChange={vi.fn()}
       onViewModeChange={vi.fn()}
       onDensityChange={vi.fn()}
@@ -89,4 +94,16 @@ describe("ProductsToolbar", () => {
       ).toBeGreaterThan(0);
     },
   );
+});
+
+it.each(["grid", "list", "table"] as const)("expone el ordenamiento en vista %s", (viewMode) => {
+  const onSortChange = vi.fn();
+  renderToolbar(viewMode, onSortChange);
+  const select = screen.getByLabelText("Ordenar productos");
+  expect(select).toHaveValue("relevance");
+  expect(screen.getAllByRole("option").filter(option =>
+    option.parentElement === select
+  )).toHaveLength(PRODUCT_ADMIN_SORT_OPTIONS.length);
+  fireEvent.change(select, { target: { value: "price-desc" } });
+  expect(onSortChange).toHaveBeenCalledExactlyOnceWith("price-desc");
 });

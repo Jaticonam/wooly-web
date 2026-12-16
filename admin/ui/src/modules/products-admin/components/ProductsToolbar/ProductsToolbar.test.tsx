@@ -29,6 +29,7 @@ import { PRODUCT_ADMIN_SORT_OPTIONS } from "../../domain/ProductAdminSort";
 function renderToolbar(
   viewMode: ProductAdminViewMode,
   onSortChange = vi.fn(),
+  enableSorting = true,
 ) {
   return render(
     <ProductsToolbar
@@ -42,8 +43,7 @@ function renderToolbar(
       density="comfortable"
       columns={DEFAULT_PRODUCT_ADMIN_COLUMNS}
       hasActiveFilters={false}
-      sort="relevance"
-      onSortChange={onSortChange}
+      {...(enableSorting ? { sort: "relevance" as const, onSortChange } : {})}
       onFiltersChange={vi.fn()}
       onViewModeChange={vi.fn()}
       onDensityChange={vi.fn()}
@@ -106,4 +106,11 @@ it.each(["grid", "list", "table"] as const)("expone el ordenamiento en vista %s"
   )).toHaveLength(PRODUCT_ADMIN_SORT_OPTIONS.length);
   fireEvent.change(select, { target: { value: "price-desc" } });
   expect(onSortChange).toHaveBeenCalledExactlyOnceWith("price-desc");
+});
+
+it.each(["grid", "list", "table"] as const)("mantiene compatibilidad con consumidores sin ordenamiento en %s", (viewMode) => {
+  renderToolbar(viewMode, vi.fn(), false);
+  expect(screen.queryByLabelText("Ordenar productos")).not.toBeInTheDocument();
+  expect(screen.getByRole("searchbox", { name: "Buscar productos" })).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Vista de productos" })).toBeInTheDocument();
 });

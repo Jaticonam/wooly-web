@@ -11,6 +11,12 @@
   --wooly-ui-action: #2563eb;
   --wooly-ui-action-strong: #1d4ed8;
   --wooly-ui-sidebar: #172638;
+  --wooly-ui-sidebar-text: #e2e8f0;
+  --wooly-ui-sidebar-muted: #aebed0;
+  --wooly-ui-sidebar-hover: #22374e;
+  --wooly-ui-sidebar-active: #274768;
+  --wooly-ui-sidebar-border: #40556b;
+  --wooly-ui-sidebar-focus: #93c5fd;
   --wooly-ui-ink: #18283b;
   --wooly-ui-muted: #526579;
   --wooly-ui-border: #dce3eb;

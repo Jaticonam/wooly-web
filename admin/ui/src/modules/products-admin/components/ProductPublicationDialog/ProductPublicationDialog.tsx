@@ -18,6 +18,7 @@ interface ProductPublicationDialogProps {
   productName: string;
   readiness: AdminPublicationReadiness;
   submitting: boolean;
+  catalogAvailable?: boolean;
   error?: string;
   onClose: () => void;
   onCorrect?: () => void;
@@ -31,6 +32,7 @@ export default function ProductPublicationDialog({
   productName,
   readiness,
   submitting,
+  catalogAvailable = true,
   error,
   onClose,
   onCorrect,
@@ -49,7 +51,7 @@ export default function ProductPublicationDialog({
   const needImage = readiness.requiredConfirmations.includes("useDefaultImage");
   const needStock = readiness.requiredConfirmations.includes("publishWithoutStock");
   const canConfirm =
-    !submitting &&
+    !submitting && catalogAvailable &&
     readiness.blockers.length === 0 &&
     (!needImage || useDefaultImage) &&
     (!needStock || publishWithoutStock);
@@ -110,6 +112,7 @@ export default function ProductPublicationDialog({
           </label>
         ) : null}
 
+        {!catalogAvailable && !submitting ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">La lectura del catálogo no está disponible. Cancela y actualiza desde CORE antes de publicar.</p> : null}
         {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
 
         </div><DialogFooter className="border-t border-slate-100 bg-slate-50 px-6 py-4 sm:justify-end">

@@ -39,6 +39,7 @@ type Review = {
 
 interface Props {
   open: boolean;
+  catalogAvailable?: boolean;
   brandId?: string;
   products: readonly Product[];
   onClose: () => void;
@@ -47,6 +48,7 @@ interface Props {
 
 export default function BulkProductPublicationDialog({
   open,
+  catalogAvailable = true,
   brandId,
   products,
   onClose,
@@ -165,6 +167,7 @@ export default function BulkProductPublicationDialog({
       publishingRef.current ||
       loading ||
       finished ||
+      !catalogAvailable ||
       !brandId
     ) return;
 
@@ -524,6 +527,9 @@ export default function BulkProductPublicationDialog({
             );
           })}
 
+          {!catalogAvailable && !publishing && !finished ? (
+            <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">La lectura del catálogo no está disponible. Cancela y actualiza desde CORE antes de publicar.</p>
+          ) : null}
           {generalError ? (
             <p
               role="alert"
@@ -548,7 +554,7 @@ export default function BulkProductPublicationDialog({
             <button
               type="button"
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
-              disabled={loading || publishing || eligibleCount === 0}
+              disabled={!catalogAvailable || loading || publishing || eligibleCount === 0}
               onClick={() => void publish()}
             >
               {publishing

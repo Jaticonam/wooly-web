@@ -63,6 +63,6 @@ export function useAdminProducts(brandId?: string) {
     isFullCatalogLoaded: protectedReady && protectedCatalog.isSuccess,
     error: protectedCatalog.error,
     categories: protectedReady && protectedCatalog.isSuccess ? protectedCatalog.data?.categories ?? [] : [],
-    reload: async () => { if (protectedReady) await protectedCatalog.refetch(); },
+    reload: async () => { if (protectedReady) await protectedCatalog.refetch({ throwOnError: true }); },
   };
 }

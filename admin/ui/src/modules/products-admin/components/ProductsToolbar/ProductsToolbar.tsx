@@ -36,9 +36,9 @@ interface ProductsToolbarProps {
   filters: ProductAdminFilterState;
   categories?: readonly { id: string; name: string }[];
   campaigns: readonly Campaign[];
-  resultCount: number;
-  visibleCount: number;
-  sellableCount: number;
+  resultCount: number | null;
+  visibleCount: number | null;
+  sellableCount: number | null;
   viewMode: ProductAdminViewMode;
   density: ProductAdminDensity;
   columns: ProductAdminColumnVisibility;
@@ -437,15 +437,15 @@ export default function ProductsToolbar({
           aria-label="Resumen de resultados"
         >
           <strong>
-            {resultCount} resultados
+            {resultCount ?? "—"} resultados
           </strong>
 
           <span>
-            {sellableCount} vendibles
+            {sellableCount ?? "—"} vendibles
           </span>
 
           <span>
-            {visibleCount} visibles
+            {visibleCount ?? "—"} visibles
           </span>
         </div>
 

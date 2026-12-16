@@ -111,16 +111,18 @@ export default function ProductsAdminPage() {
     reload,
   } = useAdminProducts(auth.configuration?.brandId);
 
+  const isReady = !!auth.configuration?.brandId && isFullCatalogLoaded && !error;
+  const catalogActionsReady = isReady && !isRefreshing;
   const products = useMemo(
-    () => coreProducts.filter(
+    () => (isReady ? coreProducts : []).filter(
       product => !["archived", "archivado"].includes(normalizedStatus(product))
     ),
-    [coreProducts],
+    [coreProducts, isReady],
   );
 
   const brandId = auth.configuration?.brandId;
   const canPublish =
-    !!brandId &&
+    catalogActionsReady && !!brandId &&
     !!auth.session?.accesses.some(
       (access) => access.brand.id === brandId && ["OWNER", "ADMIN"].includes(access.role),
     );
@@ -240,10 +242,10 @@ export default function ProductsAdminPage() {
   useEffect(() => {
     setSelectedProduct((current) =>
       current ? (products.find((product) => product.id === current.id) ??
-        (isFullCatalogLoaded ? null : current)) : null,
+        (isReady ? null : current)) : null,
     );
 
-    if (!isFullCatalogLoaded) return;
+    if (!isReady) return;
 
     const eligible = new Set(products.map(product => product.id));
 
@@ -251,20 +253,18 @@ export default function ProductsAdminPage() {
       const next = new Set([...current].filter(id => eligible.has(id)));
       return next.size === current.size ? current : next;
     });
-  }, [products, isFullCatalogLoaded]);
+  }, [products, isReady]);
 
   useEffect(() => {
     if (
-      isFullCatalogLoaded && publicationReview && !publicationSubmitting &&
+      isReady && publicationReview && !publicationSubmitting &&
       !products.some(product => product.id === publicationReview.product.id)
     ) {
       setPublicationReview(null);
       setPublishingProductId(null);
       publishing.current = false;
     }
-  }, [products, isFullCatalogLoaded, publicationReview, publicationSubmitting]);
-
-  const isReady = isFullCatalogLoaded;
+  }, [products, isReady, publicationReview, publicationSubmitting]);
 
   const filteredProducts = useMemo(
     () => filterAdminProducts(products, filters),
@@ -306,11 +306,12 @@ export default function ProductsAdminPage() {
   }, [products]);
 
   const toggleProductSelection = (product: Product) => {
-    if (!products.some(current => current.id === product.id)) return;
+    if (!catalogActionsReady || !products.some(current => current.id === product.id)) return;
     setSelectedProductIds((current) => toggleProductAdminSelection(current, product.id));
   };
 
   const toggleVisibleSelection = () => {
+    if (!catalogActionsReady) return;
     setSelectedProductIds((current) =>
       toggleVisibleProductAdminSelection(current, visibleProductIds),
     );
@@ -333,6 +334,7 @@ export default function ProductsAdminPage() {
     setBulkPublishing(true);
   };
   const prepareCatalog = () => {
+    if (!catalogActionsReady) return;
     const eligible = products
       .filter(product => selectedProductIds.has(product.id))
       .map(product => product.id);
@@ -357,7 +359,7 @@ export default function ProductsAdminPage() {
             <div className="products-admin-page__titleRow">
               <h1>Productos</h1>
               <small className="products-admin-page__coreBadge">
-                Productos desde JUNG CORE
+                {error ? "Catálogo no disponible" : isReady ? "Productos desde JUNG CORE" : isLoading ? "Consultando JUNG CORE…" : "Catálogo sin verificar"}
               </small>
             </div>
 
@@ -372,7 +374,7 @@ export default function ProductsAdminPage() {
             <button
               className="products-admin-page__syncButton"
               type="button"
-              disabled={isRefreshing}
+              disabled={isRefreshing || !brandId}
               onClick={async () => {
                 if (refreshing.current) return;
                 refreshing.current = true;
@@ -406,7 +408,7 @@ export default function ProductsAdminPage() {
             <div>
               <span>Total</span>
 
-              <strong>{summary.total}</strong>
+              <strong>{isReady ? summary.total : "—"}</strong>
               <small className="products-admin-page__metricDetail">Productos registrados</small>
             </div>
           </article>
@@ -419,8 +421,8 @@ export default function ProductsAdminPage() {
             <div>
               <span>Publicados</span>
 
-              <strong>{summary.published}</strong>
-              <small className="products-admin-page__metricDetail">{summary.total > 0 ? Math.round((summary.published / summary.total) * 100) : 0}% del total</small>
+              <strong>{isReady ? summary.published : "—"}</strong>
+              <small className="products-admin-page__metricDetail">{isReady && summary.total > 0 ? Math.round((summary.published / summary.total) * 100) + "% del total" : "—"}</small>
             </div>
           </article>
 
@@ -432,8 +434,8 @@ export default function ProductsAdminPage() {
             <div>
               <span>En preparación</span>
 
-              <strong>{summary.preparing}</strong>
-              <small className="products-admin-page__metricDetail">{summary.total > 0 ? Math.round((summary.preparing / summary.total) * 100) : 0}% del total</small>
+              <strong>{isReady ? summary.preparing : "—"}</strong>
+              <small className="products-admin-page__metricDetail">{isReady && summary.total > 0 ? Math.round((summary.preparing / summary.total) * 100) + "% del total" : "—"}</small>
             </div>
           </article>
 
@@ -445,8 +447,8 @@ export default function ProductsAdminPage() {
             <div>
               <span>Sin stock</span>
 
-              <strong>{summary.outOfStock}</strong>
-              <small className="products-admin-page__metricDetail">{summary.total > 0 ? Math.round((summary.outOfStock / summary.total) * 100) : 0}% del total</small>
+              <strong>{isReady ? summary.outOfStock : "—"}</strong>
+              <small className="products-admin-page__metricDetail">{isReady && summary.total > 0 ? Math.round((summary.outOfStock / summary.total) * 100) + "% del total" : "—"}</small>
             </div>
           </article>
         </section>
@@ -455,9 +457,9 @@ export default function ProductsAdminPage() {
           categories={categories}
           filters={filters}
           campaigns={campaigns}
-          resultCount={filteredProducts.length}
-          visibleCount={operationalSummary.visible}
-          sellableCount={operationalSummary.sellable}
+          resultCount={isReady ? filteredProducts.length : null}
+          visibleCount={isReady ? operationalSummary.visible : null}
+          sellableCount={isReady ? operationalSummary.sellable : null}
           viewMode={viewMode}
           density={density}
           columns={columns}
@@ -474,7 +476,7 @@ export default function ProductsAdminPage() {
             <strong>Productos</strong>
 
             <span>
-              {filteredProducts.length} de {products.length}
+              {isReady ? `${filteredProducts.length} de ${products.length}` : "Resultados sin verificar"}
             </span>
           </div>
         </div>
@@ -490,7 +492,7 @@ export default function ProductsAdminPage() {
             <button
               type="button"
               onClick={toggleVisibleSelection}
-              disabled={visibleProductIds.length === 0}
+              disabled={!catalogActionsReady || visibleProductIds.length === 0}
             >
               {allVisibleSelected ? "Deseleccionar visibles" : "Seleccionar visibles"}
             </button>
@@ -498,7 +500,7 @@ export default function ProductsAdminPage() {
             <button
               className="is-primary"
               type="button"
-              disabled={selectedProductIds.size === 0}
+              disabled={!catalogActionsReady || selectedProductIds.size === 0}
               onClick={prepareCatalog}
             >
               <FileStack size={14} strokeWidth={1.9} aria-hidden="true" />
@@ -536,19 +538,25 @@ export default function ProductsAdminPage() {
 
         {publishSuccess && <p role="status">{publishSuccess}</p>}
         {!publicationReview && publishError && <p role="alert">{publishError}</p>}
-        <ProductAdminExplorer
+        {isReady ? <ProductAdminExplorer
           products={filteredProducts}
           campaigns={campaigns}
           isReady={isReady}
+          isCatalogEmpty={products.length === 0}
           viewMode={viewMode}
           density={density}
           columns={columns}
           selectedProductIds={selectedProductIds}
-          onSelectProduct={setSelectedProduct}
+          onSelectProduct={product => { if (catalogActionsReady) setSelectedProduct(product); }}
           onPublishProduct={canPublish ? publishProduct : undefined}
           publishingProductId={publishingProductId}
-          onToggleProductSelection={toggleProductSelection}
-        />
+          onToggleProductSelection={catalogActionsReady ? toggleProductSelection : undefined}
+        /> : (
+          <section className="products-admin-page__catalogNotice" role={error ? "alert" : "status"}>
+            <strong>{error ? "Catálogo no disponible" : isLoading ? "Cargando catálogo" : "Catálogo sin verificar"}</strong>
+            <p>{error ? "No se pudo consultar JUNG CORE. Los indicadores no representan un catálogo vacío. Pulsa CORE para reintentar." : isLoading ? "Consultando productos y categorías de la marca…" : "Todavía no hay una lectura confirmada de productos."}</p>
+          </section>
+        )}
 
         {publicationReview ? (
           <ProductPublicationDialog
@@ -556,10 +564,11 @@ export default function ProductsAdminPage() {
             productName={publicationReview.product.title}
             readiness={publicationReview.readiness}
             submitting={publicationSubmitting}
+            catalogAvailable={catalogActionsReady && canPublish}
             error={publishError}
             onClose={closePublicationReview}
             onCorrect={
-              import.meta.env.DEV &&
+              catalogActionsReady && import.meta.env.DEV &&
               import.meta.env.VITE_WOOLY_ADMIN_PROTECTED_PRODUCTS === "true" &&
               brandId === "9c9db775-ad35-4f39-959c-d9c5ce9a123a"
                 ? () => {
@@ -600,17 +609,11 @@ export default function ProductsAdminPage() {
           }
         />
 
-        {error ? <p role="alert">{error.message}</p> : null}
-        {!isReady ? (
-          <p className="products-admin-page__loading" role="status">
-            {isLoading
-              ? "Cargando productos y campañas oficiales..."
-              : "El inventario todavía está consolidando sus categorías."}
-          </p>
-        ) : null}
+
       </main>
         <BulkProductPublicationDialog
           open={bulkPublishing}
+          catalogAvailable={catalogActionsReady && canPublish}
           brandId={brandId}
           products={products.filter(
             (product) =>

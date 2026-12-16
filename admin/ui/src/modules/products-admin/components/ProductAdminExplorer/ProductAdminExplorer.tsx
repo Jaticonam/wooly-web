@@ -22,6 +22,7 @@ interface ProductAdminExplorerProps {
   density?: ProductAdminDensity;
   columns?: ProductAdminColumnVisibility;
   isReady: boolean;
+  isCatalogEmpty?: boolean;
   onSelectProduct: (product: Product) => void;
   onPublishProduct?: ((product: Product) => void) | undefined;
   publishingProductId?: string | null | undefined;
@@ -45,6 +46,7 @@ export default function ProductAdminExplorer({
   density = "comfortable",
   columns = DEFAULT_COLUMNS,
   isReady,
+  isCatalogEmpty = false,
   onSelectProduct,
   onPublishProduct,
   publishingProductId,
@@ -60,7 +62,7 @@ export default function ProductAdminExplorer({
   if (products.length === 0) {
     return (
       <div className="product-admin-explorer__empty">
-        No hay productos para los filtros seleccionados.
+        {isCatalogEmpty ? "El catálogo consultado no contiene productos." : "No hay productos para los filtros seleccionados."}
       </div>
     );
   }

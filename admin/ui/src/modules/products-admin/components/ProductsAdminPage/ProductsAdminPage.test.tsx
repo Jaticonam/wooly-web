@@ -554,3 +554,29 @@ it("excluye archivados del catalogo operativo y de la seleccion", async () => {
 
   expect(publishAdminProduct).not.toHaveBeenCalled();
 });
+
+it.each(["loading", "error", "unverified"] as const)("no presenta ceros ni operaciones con catálogo %s", (state) => {
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data: [], categories: [], isLoading: state === "loading", isFullCatalogLoaded: false,
+    error: state === "error" ? new Error("CORE offline") : null, reload: vi.fn(),
+  });
+  render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  expect(within(screen.getByText("Total").closest("article")!).getByText("—")).toBeInTheDocument();
+  expect(screen.getByLabelText("Resumen de resultados")).toHaveTextContent("— resultados");
+  expect(screen.getByRole("button", { name: "Seleccionar visibles" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Preparar catálogo/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Publicar seleccionados/ })).toBeDisabled();
+  expect(screen.queryByTestId("product-explorer")).not.toBeInTheDocument();
+  expect(screen.getByText(state === "error" ? /No se pudo consultar JUNG CORE/ : state === "loading" ? /Consultando productos y categorías/ : /Todavía no hay una lectura/)).toBeInTheDocument();
+  expect(publishAdminProduct).not.toHaveBeenCalled();
+});
+
+it("muestra cero solo con una lectura de catálogo vacía confirmada", () => {
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data: [], categories: [], isLoading: false, isFullCatalogLoaded: true, error: null, reload: vi.fn(),
+  });
+  render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  expect(within(screen.getByText("Total").closest("article")!).getByText("0")).toBeInTheDocument();
+  expect(screen.getByLabelText("Resumen de resultados")).toHaveTextContent("0 resultados");
+  expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:0");
+});

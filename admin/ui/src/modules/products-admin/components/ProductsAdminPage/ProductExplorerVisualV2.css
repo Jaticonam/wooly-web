@@ -201,3 +201,13 @@
   .products-admin-page__syncButton { transition: none; }
   .products-admin-page .product-admin-card__selection:hover { transform: none; }
 }
+
+/* WPM-01A — estado de consulta independiente de las métricas. */
+.products-admin-page__catalogNotice {
+  display: grid; gap: 5px; padding: 16px; border: 1px solid var(--wooly-ui-border);
+  border-radius: var(--wooly-ui-radius-md); background: var(--wooly-ui-surface); color: var(--wooly-ui-ink);
+  font-size: 13px; overflow-wrap: anywhere;
+}
+.products-admin-page__catalogNotice p { margin: 0; color: var(--wooly-ui-muted); }
+.products-admin-page__catalogNotice[role="alert"] { border-color: var(--wooly-ui-danger); }
+.products-admin-page__catalogNotice[role="alert"] strong { color: var(--wooly-ui-danger-text); }

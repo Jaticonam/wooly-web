@@ -91,3 +91,18 @@ it("produccion exige proveedor protegido sin depender de variables locales", () 
   expect(resolveProtectedProductMode(false, undefined)).toBe(false);
   expect(resolveProtectedProductMode(false, "true")).toBe(true);
 });
+
+it("propaga el fallo de recarga manual sin simular una lectura exitosa", async () => {
+  vi.mocked(loadAdminSession).mockResolvedValue(session);
+  vi.mocked(loadBrandAdminConfiguration).mockResolvedValue(configuration);
+  vi.mocked(loadProtectedBrandProducts).mockResolvedValue([]);
+  const { queryClient, wrapper } = setup();
+  const { result, unmount } = renderHook(() => useAdminProducts("b"), { wrapper });
+  await waitFor(() => expect(result.current.isFullCatalogLoaded).toBe(true));
+  vi.mocked(loadProtectedBrandProducts).mockRejectedValueOnce(new Error("CORE offline"));
+  await act(async () => { await expect(result.current.reload()).rejects.toThrow("CORE offline"); });
+  await waitFor(() => expect(result.current.isFullCatalogLoaded).toBe(false));
+  expect(result.current.data).toEqual([]);
+  expect(result.current.error).toMatchObject({ message: "CORE offline" });
+  unmount(); queryClient.clear();
+});

@@ -769,3 +769,72 @@ it("sincroniza los cinco filtros activos, elimina cada uno y conserva orden y se
   expect(search).toHaveFocus();
   expect(publishAdminProduct).not.toHaveBeenCalled();
 });
+
+it("pagina el catálogo completo, conserva selección entre páginas y no recarga CORE", () => {
+  const data: Product[] = Array.from({ length: 126 }, (_, i) => ({
+    id: `p${i + 1}`, code: `P-${i + 1}`, title: `Producto ${i + 1}`, description: "",
+    category: "peluches", price_1: i + 1, stock: 10, img: "", status: "borrador",
+  }));
+  const reload = vi.fn();
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data, categories: [{ id: "peluches", name: "Peluches" }],
+    isLoading: false, isFullCatalogLoaded: true, error: null, reload,
+  });
+  render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  const nav = screen.getByRole("navigation", { name: "Paginación de productos" });
+  const explorer = () => screen.getByTestId("product-explorer");
+  expect(explorer()).toHaveTextContent("products:50");
+  expect(within(nav).getByText("Mostrando 1–50 de 126")).toBeInTheDocument();
+  expect(within(nav).getByRole("button", { name: "Primera página" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
+  expect(screen.getByText("50 seleccionados")).toBeInTheDocument();
+  fireEvent.click(within(nav).getByRole("button", { name: "Página siguiente" }));
+  expect(within(nav).getByText("Mostrando 51–100 de 126")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Seleccionar visibles" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
+  expect(screen.getByText("100 seleccionados")).toBeInTheDocument();
+  fireEvent.click(within(nav).getByRole("button", { name: "Primera página" }));
+  fireEvent.click(screen.getByRole("button", { name: "Deseleccionar visibles" }));
+  expect(screen.getByText("50 seleccionados")).toBeInTheDocument();
+  fireEvent.click(within(nav).getByRole("button", { name: "Última página" }));
+  expect(explorer()).toHaveTextContent("products:26");
+  expect(within(nav).getByRole("button", { name: "Página siguiente" })).toBeDisabled();
+  for (const view of ["Filas", "Tabla"]) {
+    fireEvent.click(screen.getByRole("button", { name: view }));
+    expect(explorer()).toHaveTextContent("products:26");
+    expect(within(nav).getByText("Página 3 de 3")).toBeInTheDocument();
+  }
+  fireEvent.change(screen.getByLabelText("Ordenar productos"), { target: { value: "price-desc" } });
+  expect(within(explorer()).getAllByRole("button", { name: /^Publicar / })[0]).toHaveTextContent("Publicar p126");
+  fireEvent.change(screen.getByLabelText("Productos por página"), { target: { value: "25" } });
+  expect(explorer()).toHaveTextContent("products:25");
+  fireEvent.click(within(nav).getByRole("button", { name: "Última página" }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar productos" }), { target: { value: "P-126" } });
+  expect(explorer()).toHaveTextContent("products:1");
+  expect(within(nav).getByText("Página 1 de 1")).toBeInTheDocument();
+  expect(screen.getByText("50 seleccionados")).toBeInTheDocument();
+  expect(reload).not.toHaveBeenCalled();
+  expect(publishAdminProduct).not.toHaveBeenCalled();
+});
+
+it("ajusta la página al reducirse el catálogo confirmado y oculta navegación en vacío o error", () => {
+  const data: Product[] = Array.from({ length: 105 }, (_, i) => ({
+    id: `p${i}`, title: `Producto ${i}`, description: "", category: "peluches",
+    price_1: 10, img: "", status: "borrador",
+  }));
+  const catalog = { data, categories: [], isLoading: false, isFullCatalogLoaded: true, error: null, reload: vi.fn() };
+  vi.mocked(useAdminProducts).mockReturnValue(catalog);
+  const view = render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  fireEvent.click(screen.getByRole("button", { name: "Última página" }));
+  expect(screen.getByText("Página 3 de 3")).toBeInTheDocument();
+  vi.mocked(useAdminProducts).mockReturnValue({ ...catalog, data: data.slice(0, 55) });
+  view.rerender(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  expect(screen.getByText("Página 2 de 2")).toBeInTheDocument();
+  expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:5");
+  vi.mocked(useAdminProducts).mockReturnValue({ ...catalog, data: [] });
+  view.rerender(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  expect(screen.queryByRole("navigation", { name: "Paginación de productos" })).not.toBeInTheDocument();
+  vi.mocked(useAdminProducts).mockReturnValue({ ...catalog, isFullCatalogLoaded: false, error: new Error("offline") });
+  view.rerender(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  expect(screen.queryByRole("navigation", { name: "Paginación de productos" })).not.toBeInTheDocument();
+});

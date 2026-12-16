@@ -281,3 +281,29 @@ button.products-admin-page__metric:disabled { cursor: default; }
 .products-admin-page .products-toolbar__filterChipValue { overflow-wrap: anywhere; min-width: 0; font-weight: 650; }
 .products-admin-page .products-toolbar__filterChip svg { flex: 0 0 auto; }
 .products-admin-page .products-toolbar__filterChip:hover { border-color: var(--wooly-ui-action); }
+
+/* WPM-01C — paginación local compartida por tarjetas, filas y tabla. */
+.products-admin-page__pagination {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px; margin-top: 12px; padding: 10px;
+  border: 1px solid var(--wooly-ui-border); border-radius: var(--wooly-ui-radius-md);
+  background: var(--wooly-ui-surface); color: var(--wooly-ui-ink); font-size: 12px;
+}
+.products-admin-page__pageSize, .products-admin-page__pageControls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0;
+}
+.products-admin-page__pageSize select, .products-admin-page__pageControls button {
+  min-height: var(--wooly-ui-control); border: 1px solid var(--wooly-ui-border);
+  border-radius: var(--wooly-ui-radius-sm); background: var(--wooly-ui-surface);
+  color: var(--wooly-ui-ink); font: inherit; padding: 0 8px;
+}
+.products-admin-page__pageControls button {
+  display: inline-grid; place-items: center; width: var(--wooly-ui-control);
+  padding: 0; cursor: pointer;
+}
+.products-admin-page__pageControls button:disabled { opacity: .45; cursor: default; }
+.products-admin-page__pagination :is(button,select):focus-visible {
+  outline: 2px solid var(--wooly-ui-focus); outline-offset: 2px;
+}
+.products-admin-page__pageControls button:hover:not(:disabled) { border-color: var(--wooly-ui-action); }
+.products-admin-page__pageRange { color: var(--wooly-ui-muted); font-variant-numeric: tabular-nums; }

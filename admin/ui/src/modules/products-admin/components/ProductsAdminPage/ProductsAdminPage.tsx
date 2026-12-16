@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   Boxes,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   FileStack,
   PackageCheck,
   PackageOpen,
@@ -34,6 +38,7 @@ import ProductAdminExplorer from "@/modules/products-admin/components/ProductAdm
 import ProductDetailDrawer from "@/modules/products-admin/components/ProductDetailDrawer/ProductDetailDrawer";
 import ProductsToolbar from "@/modules/products-admin/components/ProductsToolbar/ProductsToolbar";
 import { DEFAULT_PRODUCT_ADMIN_SORT, sortAdminProducts, type ProductAdminSort } from "../../domain/ProductAdminSort";
+import { DEFAULT_PRODUCT_ADMIN_PAGE_SIZE, PRODUCT_ADMIN_PAGE_SIZES, paginateAdminProducts, type ProductAdminPageSize } from "../../domain/ProductAdminPagination";
 
 import {
   EMPTY_PRODUCT_ADMIN_FILTERS,
@@ -104,6 +109,8 @@ export default function ProductsAdminPage() {
 
   const [filters, setFilters] = useState<ProductAdminFilterState>(EMPTY_PRODUCT_ADMIN_FILTERS);
   const [sort, setSort] = useState<ProductAdminSort>(DEFAULT_PRODUCT_ADMIN_SORT);
+  const [pageSize, setPageSize] = useState<ProductAdminPageSize>(DEFAULT_PRODUCT_ADMIN_PAGE_SIZE);
+  const [requestedPage, setRequestedPage] = useState(1);
 
   const [viewMode, setViewMode] = useState<ProductAdminViewMode>("grid");
 
@@ -300,9 +307,27 @@ export default function ProductsAdminPage() {
 
   const orderedProducts = useMemo(() => sortAdminProducts(filteredProducts, sort), [filteredProducts, sort]);
 
+  const pagination = useMemo(
+    () => paginateAdminProducts(orderedProducts, requestedPage, pageSize),
+    [orderedProducts, requestedPage, pageSize],
+  );
+
+  useEffect(() => {
+    if (isReady && requestedPage !== pagination.page) setRequestedPage(pagination.page);
+  }, [isReady, requestedPage, pagination.page]);
+
+  const changeFilters = (next: ProductAdminFilterState) => {
+    setFilters(next);
+    setRequestedPage(1);
+  };
+  const changeSort = (next: ProductAdminSort) => {
+    setSort(next);
+    setRequestedPage(1);
+  };
+
   const visibleProductIds = useMemo(
-    () => filteredProducts.map((product) => product.id),
-    [filteredProducts],
+    () => pagination.items.map((product) => product.id),
+    [pagination.items],
   );
 
   const allVisibleSelected = useMemo(
@@ -337,7 +362,7 @@ export default function ProductsAdminPage() {
     if (!catalogActionsReady) return;
     // Los indicadores muestran cifras globales: reemplazar todos los filtros
     // hace coincidir la cifra con el resultado, sin tocar selección ni orden.
-    setFilters({ ...METRIC_FILTERS[metric] });
+    changeFilters({ ...METRIC_FILTERS[metric] });
   };
 
   const toggleProductSelection = (product: Product) => {
@@ -483,13 +508,13 @@ export default function ProductsAdminPage() {
           columns={columns}
           hasActiveFilters={hasActiveProductAdminFilters(filters)}
           showActiveFilterChips
-          onFiltersChange={setFilters}
+          onFiltersChange={changeFilters}
           sort={sort}
-          onSortChange={setSort}
+          onSortChange={changeSort}
           onViewModeChange={setViewMode}
           onDensityChange={setDensity}
           onToggleColumn={toggleColumn}
-          onClear={() => setFilters(EMPTY_PRODUCT_ADMIN_FILTERS)}
+          onClear={() => changeFilters(EMPTY_PRODUCT_ADMIN_FILTERS)}
         />
 
         <div className="products-admin-page__resultsHeader">
@@ -499,6 +524,9 @@ export default function ProductsAdminPage() {
             <span>
               {isReady ? `${filteredProducts.length} de ${products.length}` : "Resultados sin verificar"}
             </span>
+            {isReady && pagination.total > 0 ? (
+              <span>Mostrando {pagination.start}–{pagination.end}</span>
+            ) : null}
           </div>
         </div>
 
@@ -506,13 +534,14 @@ export default function ProductsAdminPage() {
           <div className="products-admin-page__selectionSummary">
             <strong>{selectedProductIds.size} seleccionados</strong>
 
-            <span>La selección alimentará Catálogos y futuras salidas comerciales.</span>
+            <span>La selección se conserva entre páginas y filtros. Las operaciones incluyen todos los seleccionados.</span>
           </div>
 
           <div className="products-admin-page__selectionActions">
             <button
               type="button"
               onClick={toggleVisibleSelection}
+              title="Seleccionar o deseleccionar únicamente los productos de esta página"
               disabled={!catalogActionsReady || visibleProductIds.length === 0}
             >
               {allVisibleSelected ? "Deseleccionar visibles" : "Seleccionar visibles"}
@@ -560,7 +589,7 @@ export default function ProductsAdminPage() {
         {publishSuccess && <p role="status">{publishSuccess}</p>}
         {!publicationReview && publishError && <p role="alert">{publishError}</p>}
         {isReady ? <ProductAdminExplorer
-          products={orderedProducts}
+          products={pagination.items}
           campaigns={campaigns}
           isReady={isReady}
           isCatalogEmpty={products.length === 0}
@@ -578,6 +607,28 @@ export default function ProductsAdminPage() {
             <p>{error ? "No se pudo consultar JUNG CORE. Los indicadores no representan un catálogo vacío. Pulsa Actualizar productos para reintentar." : isLoading ? "Consultando productos y categorías de la marca…" : "Todavía no hay una lectura confirmada de productos."}</p>
           </section>
         )}
+
+        {isReady && pagination.total > 0 ? (
+          <nav className="products-admin-page__pagination" aria-label="Paginación de productos">
+            <label className="products-admin-page__pageSize">
+              <span>Productos por página</span>
+              <select aria-label="Productos por página" value={pageSize} onChange={event => {
+                const size = PRODUCT_ADMIN_PAGE_SIZES.find(value => String(value) === event.target.value);
+                if (size !== undefined) { setPageSize(size); setRequestedPage(1); }
+              }}>
+                {PRODUCT_ADMIN_PAGE_SIZES.map(size => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
+            <span className="products-admin-page__pageRange" aria-live="polite">Mostrando {pagination.start}–{pagination.end} de {pagination.total}</span>
+            <div className="products-admin-page__pageControls">
+              <button type="button" aria-label="Primera página" title="Primera página" disabled={pagination.page === 1} onClick={() => setRequestedPage(1)}><ChevronsLeft size={16} aria-hidden="true" /></button>
+              <button type="button" aria-label="Página anterior" title="Página anterior" disabled={pagination.page === 1} onClick={() => setRequestedPage(pagination.page - 1)}><ChevronLeft size={16} aria-hidden="true" /></button>
+              <span>Página {pagination.page} de {pagination.pageCount}</span>
+              <button type="button" aria-label="Página siguiente" title="Página siguiente" disabled={pagination.page === pagination.pageCount} onClick={() => setRequestedPage(pagination.page + 1)}><ChevronRight size={16} aria-hidden="true" /></button>
+              <button type="button" aria-label="Última página" title="Última página" disabled={pagination.page === pagination.pageCount} onClick={() => setRequestedPage(pagination.pageCount)}><ChevronsRight size={16} aria-hidden="true" /></button>
+            </div>
+          </nav>
+        ) : null}
 
         {publicationReview ? (
           <ProductPublicationDialog

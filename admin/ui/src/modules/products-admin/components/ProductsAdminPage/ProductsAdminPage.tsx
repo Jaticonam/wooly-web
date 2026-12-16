@@ -108,11 +108,16 @@ export default function ProductsAdminPage() {
     isFullCatalogLoaded,
     error,
     categories,
+    lastSuccessfulAt,
+    isFetching,
     reload,
   } = useAdminProducts(auth.configuration?.brandId);
 
   const isReady = !!auth.configuration?.brandId && isFullCatalogLoaded && !error;
+  const updatingCatalog = isRefreshing || !!isFetching;
   const catalogActionsReady = isReady && !isRefreshing;
+  const lastRead = typeof lastSuccessfulAt === "number" && Number.isFinite(lastSuccessfulAt) && lastSuccessfulAt > 0 && Number.isFinite(new Date(lastSuccessfulAt).getTime())
+    ? new Date(lastSuccessfulAt) : null;
   const products = useMemo(
     () => (isReady ? coreProducts : []).filter(
       product => !["archived", "archivado"].includes(normalizedStatus(product))
@@ -226,7 +231,7 @@ export default function ProductsAdminPage() {
       try {
         await reload();
       } catch {
-        setPublishError("CORE confirmó la publicación, pero no se pudo actualizar el listado. Pulsa CORE para volver a cargarlo.");
+        setPublishError("CORE confirmó la publicación, pero no se pudo actualizar el listado. Pulsa Actualizar productos para volver a cargarlo.");
       }
     } catch (error) {
       setPublishError(
@@ -370,13 +375,16 @@ export default function ProductsAdminPage() {
 
           <CreateProductPanel provider={PRODUCT_ADMIN_PROTECTED_MODE ? jungCoreProtectedProductCreation : undefined} />
 
-          <div className="products-admin-page__syncActions" aria-label="Sincronización temporal">
+          <div className="products-admin-page__syncActions" role="group" aria-label="Consulta de productos">
             <button
-              className="products-admin-page__syncButton"
+              className="products-admin-page__syncButton products-admin-page__refreshButton"
               type="button"
-              disabled={isRefreshing || !brandId}
+              aria-label="Actualizar productos"
+              title="Actualizar productos desde JUNG CORE (solo lectura)"
+              aria-describedby="products-admin-last-read"
+              disabled={updatingCatalog || !brandId}
               onClick={async () => {
-                if (refreshing.current) return;
+                if (refreshing.current || updatingCatalog || !brandId) return;
                 refreshing.current = true;
                 setIsRefreshing(true);
                 try {
@@ -390,9 +398,16 @@ export default function ProductsAdminPage() {
                 }
               }}
             >
-              <RefreshCw size={15} strokeWidth={1.9} aria-hidden="true" />
-              {isRefreshing ? "Actualizando…" : "CORE"}
+              <RefreshCw size={17} strokeWidth={1.9} aria-hidden="true" className={updatingCatalog ? "is-refreshing" : undefined} />
             </button>
+            <div id="products-admin-last-read" className="products-admin-page__lastRead" aria-live="polite">
+              <span>{updatingCatalog ? "Consultando…" : error ? "Consulta fallida" : "Última consulta exitosa"}</span>
+              {lastRead ? <time dateTime={lastRead.toISOString()}>{lastRead.toLocaleString("es-PE", {
+                timeZone: "America/Lima", day: "2-digit", month: "2-digit",
+                year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+              })}</time> : <small>Sin registro</small>}
+              {lastRead && error && !updatingCatalog ? <small>Lectura anterior · no vigente</small> : null}
+            </div>
 
           </div>
         </header>
@@ -554,7 +569,7 @@ export default function ProductsAdminPage() {
         /> : (
           <section className="products-admin-page__catalogNotice" role={error ? "alert" : "status"}>
             <strong>{error ? "Catálogo no disponible" : isLoading ? "Cargando catálogo" : "Catálogo sin verificar"}</strong>
-            <p>{error ? "No se pudo consultar JUNG CORE. Los indicadores no representan un catálogo vacío. Pulsa CORE para reintentar." : isLoading ? "Consultando productos y categorías de la marca…" : "Todavía no hay una lectura confirmada de productos."}</p>
+            <p>{error ? "No se pudo consultar JUNG CORE. Los indicadores no representan un catálogo vacío. Pulsa Actualizar productos para reintentar." : isLoading ? "Consultando productos y categorías de la marca…" : "Todavía no hay una lectura confirmada de productos."}</p>
           </section>
         )}
 

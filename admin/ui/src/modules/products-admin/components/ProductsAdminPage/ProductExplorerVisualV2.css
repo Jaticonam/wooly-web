@@ -211,3 +211,29 @@
 .products-admin-page__catalogNotice p { margin: 0; color: var(--wooly-ui-muted); }
 .products-admin-page__catalogNotice[role="alert"] { border-color: var(--wooly-ui-danger); }
 .products-admin-page__catalogNotice[role="alert"] strong { color: var(--wooly-ui-danger-text); }
+
+/* WPM-01A.1 — consulta explícita, separada de sincronización comercial. */
+.products-admin-page__syncActions .products-admin-page__refreshButton {
+  width: var(--wooly-ui-control);
+  min-width: var(--wooly-ui-control);
+  padding: 0;
+  background: var(--wooly-ui-surface);
+  color: var(--wooly-ui-brand-strong);
+  border-color: var(--wooly-ui-border);
+  flex: 0 0 auto;
+}
+.products-admin-page__syncActions .products-admin-page__refreshButton:hover:not(:disabled) {
+  background: var(--wooly-ui-brand-soft);
+  color: var(--wooly-ui-brand-strong);
+  border-color: var(--wooly-ui-brand);
+}
+.products-admin-page__lastRead {
+  display: grid; gap: 2px; min-width: 0; font-size: 11px;
+  line-height: 1.3; color: var(--wooly-ui-muted);
+}
+.products-admin-page__lastRead time { color: var(--wooly-ui-ink); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.products-admin-page__lastRead small { font-size: 11px; }
+@media (prefers-reduced-motion: no-preference) {
+  .products-admin-page__refreshButton .is-refreshing { animation: wooly-product-refresh-spin 1s linear infinite; }
+}
+@keyframes wooly-product-refresh-spin { to { transform: rotate(360deg); } }

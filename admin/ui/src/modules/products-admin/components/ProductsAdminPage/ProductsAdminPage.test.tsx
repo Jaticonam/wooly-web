@@ -206,14 +206,15 @@ describe("ProductsAdminPage", () => {
     expect(screen.queryByText("Sincronización real")).not.toBeInTheDocument();
     const metric = screen.getByText("Sin stock").closest("article")!;
     expect(within(metric).getByText("1")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "CORE" }));
-    const updating = screen.getByRole("button", { name: "Actualizando…" });
+    fireEvent.click(screen.getByRole("button", { name: "Actualizar productos" }));
+    const updating = screen.getByRole("button", { name: "Actualizar productos" });
     expect(updating).toBeDisabled();
+    expect(screen.getByText("Consultando…")).toBeInTheDocument();
     fireEvent.click(updating);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await act(async () => finish());
-    expect(screen.getByRole("button", { name: "CORE" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Actualizar productos" })).toBeEnabled();
   });
 });
 
@@ -579,4 +580,27 @@ it("muestra cero solo con una lectura de catálogo vacía confirmada", () => {
   expect(within(screen.getByText("Total").closest("article")!).getByText("0")).toBeInTheDocument();
   expect(screen.getByLabelText("Resumen de resultados")).toHaveTextContent("0 resultados");
   expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:0");
+});
+
+it("muestra hora de lectura real y la conserva como anterior si falla la consulta", () => {
+  const timestamp = Date.parse("2026-12-16T18:30:00Z");
+  const catalog = {
+    data: [], categories: [], isLoading: false, isFullCatalogLoaded: true,
+    error: null, reload: vi.fn(), lastSuccessfulAt: timestamp, isFetching: false,
+  };
+  vi.mocked(useAdminProducts).mockReturnValue(catalog);
+  const view = render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  const button = screen.getByRole("button", { name: "Actualizar productos" });
+  expect(button).toHaveAttribute("title", "Actualizar productos desde JUNG CORE (solo lectura)");
+  expect(view.container.querySelector("time")).toHaveAttribute("datetime", new Date(timestamp).toISOString());
+  expect(screen.getByText("Última consulta exitosa")).toBeInTheDocument();
+  vi.mocked(useAdminProducts).mockReturnValue({ ...catalog, isFetching: true });
+  view.rerender(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  expect(button).toBeDisabled();
+  expect(screen.getByText("Consultando…")).toBeInTheDocument();
+  vi.mocked(useAdminProducts).mockReturnValue({ ...catalog, error: new Error("offline"), isFullCatalogLoaded: false });
+  view.rerender(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  expect(screen.getByText("Lectura anterior · no vigente")).toBeInTheDocument();
+  expect(view.container.querySelector("time")).toHaveAttribute("datetime", new Date(timestamp).toISOString());
+  expect(button).toBeEnabled();
 });

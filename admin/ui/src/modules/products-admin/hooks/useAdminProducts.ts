@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { Product } from "@wooly/contracts/types/product";
 import { loadProtectedBrandProducts } from "../integrations/JungCoreProtectedProducts";
 import { mapProtectedAdminProduct } from "../integrations/JungCoreProtectedProductAdapter";
 import { AdminAuthHttpError, loadAdminSession, loadBrandAdminConfiguration } from "@/modules/admin-auth/services/AdminAuthClient";
@@ -20,7 +21,19 @@ export const PRODUCT_ADMIN_PROTECTED_MODE = resolveProtectedProductMode(
   import.meta.env.VITE_WOOLY_ADMIN_PROTECTED_PRODUCTS,
 );
 
-export function useAdminProducts(brandId?: string) {
+export interface AdminProductsResult {
+  data: Product[];
+  isLoading: boolean;
+  isFullCatalogLoaded: boolean;
+  error: Error | null;
+  categories: { id: string; name: string }[];
+  reload: () => Promise<void>;
+  // Metadatos de lectura; opcionales para consumidores y dobles existentes.
+  lastSuccessfulAt?: number | null;
+  isFetching?: boolean;
+}
+
+export function useAdminProducts(brandId?: string): AdminProductsResult {
   const protectedReady = !!brandId;
 
   const protectedCatalog = useQuery({
@@ -62,6 +75,8 @@ export function useAdminProducts(brandId?: string) {
     isLoading: !brandId || protectedCatalog.isLoading,
     isFullCatalogLoaded: protectedReady && protectedCatalog.isSuccess,
     error: protectedCatalog.error,
+    lastSuccessfulAt: protectedReady && protectedCatalog.dataUpdatedAt > 0 ? protectedCatalog.dataUpdatedAt : null,
+    isFetching: protectedReady && protectedCatalog.isFetching,
     categories: protectedReady && protectedCatalog.isSuccess ? protectedCatalog.data?.categories ?? [] : [],
     reload: async () => { if (protectedReady) await protectedCatalog.refetch({ throwOnError: true }); },
   };

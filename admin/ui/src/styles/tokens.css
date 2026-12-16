@@ -1,0 +1,67 @@
+/* WOOLY-UI-LAB-01B — fundamentos visuales administrativos.
+ * Referencia: JDM Frontend UI V1.3. Alcance limitado al shell administrativo.
+ * Los tokens de composición se adoptan progresivamente en los lotes siguientes.
+ */
+.wooly-admin-shell {
+  /* Identidad, navegación y superficies */
+  --wooly-ui-brand: #087f9c;
+  --wooly-ui-brand-strong: #07667d;
+  --wooly-ui-brand-soft: #e9f7fa;
+  --wooly-ui-brand-faint: #f3fbfc;
+  --wooly-ui-action: #2563eb;
+  --wooly-ui-action-strong: #1d4ed8;
+  --wooly-ui-sidebar: #172638;
+  --wooly-ui-ink: #18283b;
+  --wooly-ui-muted: #526579;
+  --wooly-ui-border: #dce3eb;
+  --wooly-ui-surface: #ffffff;
+  --wooly-ui-workspace: #f2f5f8;
+  --wooly-ui-focus: #1d4ed8;
+
+  /* Estados: usar texto e icono además del color.
+   * Los tonos de texto son distintos de los indicadores gráficos.
+   */
+  --wooly-ui-success: #059669;
+  --wooly-ui-success-text: #166534;
+  --wooly-ui-success-bg: #e6f5eb;
+  --wooly-ui-warning: #d97706;
+  --wooly-ui-warning-text: #92400e;
+  --wooly-ui-warning-bg: #fff2d9;
+  --wooly-ui-danger: #dc2626;
+  --wooly-ui-danger-text: #b91c1c;
+  --wooly-ui-danger-bg: #feecec;
+  --wooly-ui-neutral: #94a3b8;
+  --wooly-ui-neutral-text: #475569;
+  --wooly-ui-neutral-bg: #edf1f5;
+
+  /* Tipografía, espaciado y dimensiones aprobadas en el mockup. */
+  --wooly-ui-font: Inter, "Segoe UI", system-ui, sans-serif;
+  --wooly-ui-text-xs: 12px;
+  --wooly-ui-text-sm: 13px;
+  --wooly-ui-text-base: 14px;
+  --wooly-ui-title: 26px;
+  --wooly-ui-space-1: 4px;
+  --wooly-ui-space-2: 8px;
+  --wooly-ui-space-3: 12px;
+  --wooly-ui-space-4: 16px;
+  --wooly-ui-space-5: 20px;
+  --wooly-ui-radius-sm: 6px;
+  --wooly-ui-radius-md: 8px;
+  --wooly-ui-control: 36px;
+  --wooly-ui-sidebar-width: 216px;
+  --wooly-ui-sidebar-collapsed-width: 64px;
+  --wooly-ui-header-height: 54px;
+  --wooly-ui-shadow-sm: 0 1px 3px rgb(24 40 59 / 8%);
+  --wooly-ui-motion-fast: 140ms;
+
+  /* Compatibilidad: no cambiar el significado comercial de los tokens previos. */
+  --wooly-admin-primary: var(--wooly-ui-brand);
+  --wooly-admin-primary-strong: var(--wooly-ui-brand-strong);
+  --wooly-admin-primary-soft: var(--wooly-ui-brand-soft);
+  --wooly-admin-primary-faint: var(--wooly-ui-brand-faint);
+  --wooly-admin-ink: var(--wooly-ui-ink);
+  --wooly-admin-muted: var(--wooly-ui-muted);
+  --wooly-admin-border: var(--wooly-ui-border);
+  --wooly-admin-surface: var(--wooly-ui-surface);
+  --wooly-admin-workspace: var(--wooly-ui-workspace);
+}

@@ -472,3 +472,66 @@ describe("SYNC-03A transporte de altas",()=>{
     expect(writes).toBe(1);
   });
 });
+
+
+// SYNC-03B uses only verified STOCK, never TEST reservations or TEST UUIDs.
+function stockFixture(){
+  const s=unifiedFixture();
+  const testId="9b7083f3-9001-48ec-b908-357e0b8360d2",prodId="a8e8b4a1-10dd-4e7c-a2c4-fee1abff4bc7",other="123e4567-e89b-42d3-a456-426614174012";
+  const token="c".repeat(64);
+  s.test.catalog.inventoryLocations=[{id:testId,code:"WOOLY-PRINCIPAL",name:"Principal",status:"ACTIVE",countsForPublicCatalog:true}];
+  s.production.catalog.inventoryLocations=[{id:prodId,code:"WOOLY-GENERAL",name:"General",status:"ACTIVE",countsForPublicCatalog:true},{id:other,code:"OTHER",name:"Otro",status:"ACTIVE",countsForPublicCatalog:true}];
+  s.test.bulk.products[0].inventoryBalances=[{locationId:testId,locationCode:"WOOLY-PRINCIPAL",baseVersionToken:token,value:{onHand:200,reserved:6}}];
+  s.production.bulk.products[0].inventoryBalances=[{locationId:prodId,locationCode:"WOOLY-GENERAL",baseVersionToken:token,value:{onHand:80,reserved:12}},{locationId:other,locationCode:"OTHER",baseVersionToken:token,value:{onHand:40,reserved:3}}];
+  s.test.catalog.products[0].inventory.balances=[{locationCode:"WOOLY-PRINCIPAL",locationName:"Principal",onHand:200,reserved:6,available:194}];
+  s.production.catalog.products[0].inventory.balances=[{locationCode:"WOOLY-GENERAL",locationName:"General",onHand:80,reserved:12,available:68},{locationCode:"OTHER",locationName:"Otro",onHand:40,reserved:3,available:37}];
+  return {s,testId,prodId,other,token};
+}
+describe("SYNC-03B STOCK",()=>{
+  it("copies only onHand and preserves destination reservations, IDs, and other location tokens",()=>{
+    const {s,prodId,token}=stockFixture();
+    const row=compareDirectCommercial(s).find(r=>r.field==="INVENTORY_BALANCE"&&r.detail==="STOCK")!;
+    expect(row).toMatchObject({status:"UPDATE",test:200,production:80});
+    const plan=buildDirectCommercialDataset(s,[row.key]),old=s.production.bulk.products[0],target=plan.dataset.products[0];
+    expect(plan.units).toEqual([{productId:old.productId,section:"inventory-balance",key:prodId}]);
+    expect(target.inventoryBalances[0]).toEqual({...old.inventoryBalances[0],value:{onHand:200,reserved:12}});
+    expect(target.inventoryBalances[1]).toEqual(old.inventoryBalances[1]);
+    expect(target.pricing).toEqual(old.pricing);
+    const actual={...target,inventoryBalances:target.inventoryBalances.map(b=>b.locationId===prodId?{...b,baseVersionToken:"d".repeat(64)}:b)};
+    expect(verifyDirectCommercialProduct(actual,target,["inventory-balance"],[prodId])).toBe(true);
+    expect(verifyDirectCommercialProduct({...actual,inventoryBalances:actual.inventoryBalances.map(b=>b.locationId===prodId?{...b,value:{onHand:200,reserved:6}}:b)},target,["inventory-balance"],[prodId])).toBe(false);
+    expect(verifyDirectCommercialProduct({...actual,inventoryBalances:actual.inventoryBalances.map(b=>b.locationId===prodId?b:{...b,baseVersionToken:"e".repeat(64)})},target,["inventory-balance"],[prodId])).toBe(false);
+    expect(target.inventoryBalances[0].baseVersionToken).toBe(token);
+  });
+  it("creates the missing STOCK balance, keeping a new destination reservation count at zero",()=>{
+    const {s,prodId}=stockFixture();
+    s.production.bulk.products[0].inventoryBalances[0].value=null;
+    s.production.catalog.products[0].inventory.balances=s.production.catalog.products[0].inventory.balances.filter(b=>b.locationCode!=="WOOLY-GENERAL");
+    const row=compareDirectCommercial(s).find(r=>r.field==="INVENTORY_BALANCE"&&r.detail==="STOCK")!;
+    expect(row).toMatchObject({status:"UPDATE",production:null});
+    const target=buildDirectCommercialDataset(s,[row.key]).dataset.products[0];
+    expect(target.inventoryBalances.find(b=>b.locationId===prodId)?.value).toEqual({onHand:200,reserved:0});
+  });
+  it("blocks source stock below production reservations and never imports absent stock",()=>{
+    const {s}=stockFixture();
+    s.test.bulk.products[0].inventoryBalances[0].value={onHand:5,reserved:0};
+    s.test.catalog.products[0].inventory.balances[0]={locationCode:"WOOLY-PRINCIPAL",locationName:"Principal",onHand:5,reserved:0,available:5};
+    let row=compareDirectCommercial(s).find(r=>r.field==="INVENTORY_BALANCE"&&r.detail==="STOCK")!;
+    expect(row.reason).toBe("STOCK_BELOW_PRODUCTION_RESERVATIONS");
+    expect(()=>buildDirectCommercialDataset(s,[row.key])).toThrow("DIRECT_SELECTION_BLOCKED");
+    s.test.bulk.products[0].inventoryBalances[0].value=null;s.test.catalog.products[0].inventory.balances=[];
+    row=compareDirectCommercial(s).find(r=>r.field==="INVENTORY_BALANCE"&&r.detail==="STOCK")!;
+    expect(row.reason).toBe("SOURCE_ABSENT_NO_DELETE");
+  });
+  it("blocks ambiguous, inactive, unverified locations and mismatched balances",()=>{
+    const {s}=stockFixture();
+    s.production.catalog.inventoryLocations![0].status="INACTIVE";
+    expect(compareDirectCommercial(s).some(r=>r.field==="INVENTORY_BALANCE"&&isDirectCommercialEligible(r))).toBe(false);
+    s.production.catalog.inventoryLocations![0].status="ACTIVE";
+    s.production.catalog.inventoryLocations!.push({...s.production.catalog.inventoryLocations![0],id:"123e4567-e89b-42d3-a456-426614174013",code:"WOOLY-GENERAL"});
+    expect(compareDirectCommercial(s).some(r=>r.field==="INVENTORY_BALANCE"&&isDirectCommercialEligible(r))).toBe(false);
+    s.production.catalog.inventoryLocations!.pop();
+    s.test.catalog.products[0].inventory.balances[0].onHand=199;
+    expect(compareDirectCommercial(s).find(r=>r.field==="INVENTORY_BALANCE"&&r.detail==="STOCK")?.reason).toBe("STOCK_LOCATION_OR_BALANCE_UNVERIFIED");
+  });
+});

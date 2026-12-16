@@ -6,7 +6,7 @@ import { createServer, loadEnv } from "vite";
 import type { Connect, Plugin, ViteDevServer } from "vite";
 
 import { REPO_ROOT } from "./woolyViteShared";
-import { validateCommercialSheetSource, canonicalBulkV2Schema, directSnapshotSchema, buildDirectPriceDataset, buildDirectMerchandisingDataset, verifyDirectMerchandisingProduct, buildDirectCommercialDataset, verifyDirectCommercialProduct, buildDirectCreationPlan, verifyDirectCreatedProduct, compareDirectCommercial } from "../../admin/ui/src/modules/integrations/services/CommercialReconciliationService";
+import { validateCommercialSheetSource, canonicalBulkV2Schema, directSnapshotSchema, buildDirectPriceDataset, buildDirectMerchandisingDataset, verifyDirectMerchandisingProduct, buildDirectCommercialDataset, verifyDirectCommercialProduct, buildDirectCreationPlan, verifyDirectCreatedProduct, compareDirectCommercial, directInventoryLocationSchema } from "../../admin/ui/src/modules/integrations/services/CommercialReconciliationService";
 
 /*
  * W12-03A · Punto de acceso único de desarrollo.
@@ -149,7 +149,7 @@ const commercialProduct = priceProduct.extend({
 async function readCommercialBrand(origin:string,brandId:string,headers:Record<string,string>){
   const base="/catalog-commercial/brands/"+encodeURIComponent(brandId);
   const [config,products]=await Promise.all([
-    readSyncJson(origin,base+"/admin-configuration",headers,envelope(z.object({brandId:z.string(),defaultPriceList:z.object({code:z.string(),currency:z.string()}).nullable(),categories:z.array(z.object({id:z.string().uuid().optional(),code:z.string(),name:z.string(),slug:z.string(),status:z.string()})),badgeDefinitions:z.array(z.object({code:z.string(),label:z.string(),status:z.string(),kind:z.string().optional()}))}))),
+    readSyncJson(origin,base+"/admin-configuration",headers,envelope(z.object({brandId:z.string(),defaultPriceList:z.object({code:z.string(),currency:z.string()}).nullable(),categories:z.array(z.object({id:z.string().uuid().optional(),code:z.string(),name:z.string(),slug:z.string(),status:z.string()})),inventoryLocations:z.array(directInventoryLocationSchema).optional(),badgeDefinitions:z.array(z.object({code:z.string(),label:z.string(),status:z.string(),kind:z.string().optional()}))}))),
     readSyncJson(origin,base+"/products",headers,envelope(z.array(commercialProduct))),
   ]);
   if(config.data.brandId!==brandId)throw new CoreSyncReadError(502,"CORE_BRAND_MISMATCH");
@@ -193,7 +193,7 @@ async function createSyncRecord(endpoint: string, headers: Record<string, string
 
 const directSelection=z.object({selection:z.array(z.string().min(1).max(300)).min(1).max(1000),domain:z.enum(["PRICE","MERCHANDISING","COMMERCIAL"]).default("PRICE")}).strict();
 const directConfirmation=z.object({planId:z.string().uuid(),confirmed:z.literal(true)}).strict();
-const bulkPreviewResponse=z.object({changeSet:z.object({id:z.string().uuid(),brandId:z.string().uuid(),contractVersion:z.literal("catalog-bulk-edit.v2"),fingerprint:z.string().regex(/^[a-f0-9]{64}$/),status:z.literal("UPDATE")}),preview:z.object({status:z.literal("UPDATE"),products:z.array(z.object({productId:z.string().uuid(),status:z.enum(["UPDATE","UNCHANGED"]),units:z.array(z.object({section:z.string(),status:z.enum(["UPDATE","UNCHANGED"])}))}))})});
+const bulkPreviewResponse=z.object({changeSet:z.object({id:z.string().uuid(),brandId:z.string().uuid(),contractVersion:z.literal("catalog-bulk-edit.v2"),fingerprint:z.string().regex(/^[a-f0-9]{64}$/),status:z.literal("UPDATE")}),preview:z.object({status:z.literal("UPDATE"),products:z.array(z.object({productId:z.string().uuid(),status:z.enum(["UPDATE","UNCHANGED"]),units:z.array(z.object({section:z.string(),key:z.string().nullable().optional(),status:z.enum(["UPDATE","UNCHANGED"])}))}))})});
 const bulkApplyResponse=z.object({applicationId:z.string().uuid(),changeSetId:z.string().uuid(),appliedAt:z.string().datetime(),appliedUnits:z.number().int().nonnegative(),replayed:z.boolean()});
 async function readDirectBrand(origin:string,brandId:string,headers:Record<string,string>){
   const [catalog,bulk]=await Promise.all([readCommercialBrand(origin,brandId,headers),readSyncJson(origin,"/catalog-bulk/brands/"+encodeURIComponent(brandId)+"/export",headers,canonicalBulkV2Schema)]);
@@ -210,12 +210,13 @@ const directDigest=(value:unknown)=>createHash("sha256").update(JSON.stringify(v
 type DirectDomain="PRICE"|"MERCHANDISING"|"COMMERCIAL";
 type DirectPlan=ReturnType<typeof buildDirectPriceDataset>|ReturnType<typeof buildDirectMerchandisingDataset>|ReturnType<typeof buildDirectCommercialDataset>;
 const buildDirectPlan=(domain:DirectDomain,snapshot:z.infer<typeof directSnapshotSchema>,selection:string[]):DirectPlan=>domain==="PRICE"?buildDirectPriceDataset(snapshot,selection):domain==="MERCHANDISING"?buildDirectMerchandisingDataset(snapshot,selection):buildDirectCommercialDataset(snapshot,selection);
-const expectedDirectUnits=(plan:DirectPlan,domain:DirectDomain)=>"units" in plan?plan.units:plan.dataset.products.map(p=>({productId:p.productId,section:domain==="PRICE"?"pricing":"merchandising"}));
+const expectedDirectUnits=(plan:DirectPlan,domain:DirectDomain):{productId:string;section:string;key?:string}[]=>"units" in plan?plan.units:plan.dataset.products.map(p=>({productId:p.productId,section:domain==="PRICE"?"pricing":"merchandising"}));
 const planFingerprint=(plan:DirectPlan)=>directDigest({brand:plan.dataset.brandId,products:plan.dataset.products,rows:plan.rows});
 function validateDirectDiff(result:z.infer<typeof bulkPreviewResponse>,plan:DirectPlan,domain:DirectDomain){
   const ids=new Set(plan.dataset.products.map(p=>p.productId)),actual=result.preview.products;
-  const expected=expectedDirectUnits(plan,domain).map(u=>JSON.stringify([u.productId,u.section])).sort();
-  const updates=actual.flatMap(p=>p.units.filter(u=>u.status==="UPDATE").map(u=>JSON.stringify([p.productId,u.section]))).sort();
+  const unitIdentity=(productId:string,section:string,key?:string|null)=>JSON.stringify([productId,section,section==="inventory-balance"?key??null:null]);
+  const expected=expectedDirectUnits(plan,domain).map(u=>unitIdentity(u.productId,u.section,u.key)).sort();
+  const updates=actual.flatMap(p=>p.units.filter(u=>u.status==="UPDATE").map(u=>unitIdentity(p.productId,u.section,u.key))).sort();
   if(result.changeSet.brandId!==plan.dataset.brandId||actual.length!==ids.size||new Set(actual.map(p=>p.productId)).size!==ids.size||actual.some(p=>!ids.has(p.productId)||p.status!=="UPDATE")||JSON.stringify(expected)!==JSON.stringify(updates))throw new CoreSyncReadError(409,"CORE_BULK_DIFF_UNEXPECTED");
 }
 
@@ -369,7 +370,10 @@ export function coreSyncReadMiddleware(mode: string): Connect.NextHandleFunction
             const verified=pending.plan.dataset.products.every(expected=>{
               const actual=after.production.bulk.products.find(p=>p.productId===expected.productId);
               if(!actual)return false;
-              if("units" in pending.plan)return verifyDirectCommercialProduct(actual,expected,pending.plan.units.filter(u=>u.productId===expected.productId).map(u=>u.section));
+              if("units" in pending.plan){
+                const selectedUnits=pending.plan.units.filter(u=>u.productId===expected.productId);
+                return verifyDirectCommercialProduct(actual,expected,selectedUnits.map(u=>u.section),selectedUnits.filter(u=>u.section==="inventory-balance").map(u=>u.key!));
+              }
               if(pending.domain==="MERCHANDISING")return verifyDirectMerchandisingProduct(actual,expected);
               const sort=(tiers:{minimumQuantity:number;unitPrice:number}[])=>[...tiers].sort((a,b)=>a.minimumQuantity-b.minimumQuantity);
               return actual.pricing.priceListId===expected.pricing.priceListId&&actual.pricing.value!==null&&expected.pricing.value!==null&&actual.pricing.value.offer===null&&JSON.stringify(sort(actual.pricing.value.tiers))===JSON.stringify(sort(expected.pricing.value.tiers))&&actual.content.baseVersionToken===expected.content.baseVersionToken&&actual.inventoryPolicy.baseVersionToken===expected.inventoryPolicy.baseVersionToken&&actual.merchandising.baseVersionToken===expected.merchandising.baseVersionToken&&JSON.stringify(actual.inventoryBalances.map(x=>[x.locationId,x.baseVersionToken]).sort())===JSON.stringify(expected.inventoryBalances.map(x=>[x.locationId,x.baseVersionToken]).sort());

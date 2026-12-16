@@ -8,6 +8,7 @@ import { HealthCollectorRegistry } from "../../monitoring/registry/HealthCollect
 import { getApplicationConfig, type ApplicationRuntimeMode } from "../../config/application";
 import type { CatalogProvider } from "./CatalogProvider";
 import { createCatalogRuntimeComposition } from "./CatalogRuntimeComposition";
+import { resolveProductionCatalogSnapshotUrl } from "./ProductionCatalogSnapshotUrl";
 
 const runtimeMode: ApplicationRuntimeMode =
   import.meta.env.PROD === false
@@ -34,7 +35,9 @@ export const catalogRuntimeComposition =
     runtimeMode === "production"
       ? {
           jungCoreHttp: {
-            snapshotUrl: "https://www.woolyimports.com/jung-core/public/catalog/snapshots/wooly",
+            snapshotUrl: resolveProductionCatalogSnapshotUrl(
+              typeof window === "undefined" ? undefined : window.location.origin,
+            ),
             allowInsecureHttp: false,
             fallbackEnabled: false,
             timeoutMs: 8000,

@@ -482,6 +482,7 @@ export default function ProductsAdminPage() {
           density={density}
           columns={columns}
           hasActiveFilters={hasActiveProductAdminFilters(filters)}
+          showActiveFilterChips
           onFiltersChange={setFilters}
           sort={sort}
           onSortChange={setSort}

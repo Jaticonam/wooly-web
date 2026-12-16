@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import {
   Columns3,
   LayoutGrid,
@@ -5,6 +6,7 @@ import {
   Rows3,
   Search,
   Table2,
+  X,
 } from "lucide-react";
 
 import type {
@@ -15,8 +17,9 @@ import {
   CATEGORY_CONFIG,
 } from "@wooly/shared/catalog/config/categories";
 
-import type {
-  ProductAdminFilterState,
+import {
+  EMPTY_PRODUCT_ADMIN_FILTERS,
+  type ProductAdminFilterState,
 } from "@/modules/products-admin/domain/ProductAdminFilters";
 
 import {
@@ -45,6 +48,7 @@ interface ProductsToolbarProps {
   density: ProductAdminDensity;
   columns: ProductAdminColumnVisibility;
   hasActiveFilters: boolean;
+  showActiveFilterChips?: boolean;
   // Capacidad opcional: Campañas reutiliza la barra sin motor de ordenamiento.
   sort?: ProductAdminSort;
   onSortChange?: (sort: ProductAdminSort) => void;
@@ -74,6 +78,7 @@ export default function ProductsToolbar({
   density,
   columns,
   hasActiveFilters,
+  showActiveFilterChips = false,
   sort,
   onSortChange,
   onFiltersChange,
@@ -82,6 +87,7 @@ export default function ProductsToolbar({
   onToggleColumn,
   onClear,
 }: ProductsToolbarProps) {
+  const searchInput = useRef<HTMLInputElement>(null);
   const update =
     <Key extends keyof ProductAdminFilterState>(
       key: Key,
@@ -91,6 +97,28 @@ export default function ProductsToolbar({
         ...filters,
         [key]: value,
       });
+
+  const statusLabels: Record<ProductAdminFilterState["status"], string> = {
+    all: "Todos los estados", publicado: "Publicado", preventa: "Preventa",
+    agotado: "Agotado", oculto: "Oculto", borrador: "Borrador", invalid: "Dato inválido",
+  };
+  const stockLabels: Record<ProductAdminFilterState["stock"], string> = {
+    all: "Todo el stock", available: "Disponible", low: "Stock bajo",
+    out: "Agotado", inconsistent: "Inconsistente",
+  };
+  const chips: { key: keyof ProductAdminFilterState; label: string; value: string }[] = [];
+  if (showActiveFilterChips) {
+    if (filters.search.trim()) chips.push({ key: "search", label: "Búsqueda", value: filters.search.trim() });
+    if (filters.categoryId) chips.push({ key: "categoryId", label: "Categoría", value: categories.find(item => item.id === filters.categoryId)?.name ?? filters.categoryId });
+    if (filters.status !== "all") chips.push({ key: "status", label: "Estado", value: statusLabels[filters.status] });
+    if (filters.campaignId) chips.push({ key: "campaignId", label: "Campaña", value: campaigns.find(item => item.id === filters.campaignId)?.name ?? filters.campaignId });
+    if (filters.stock !== "all") chips.push({ key: "stock", label: "Stock", value: stockLabels[filters.stock] });
+  }
+  const removeFilter = (key: keyof ProductAdminFilterState) => {
+    update(key, EMPTY_PRODUCT_ADMIN_FILTERS[key]);
+    // El botón desaparece al quitar el filtro; restaurar un foco útil.
+    searchInput.current?.focus();
+  };
 
   return (
     <section
@@ -118,6 +146,7 @@ export default function ProductsToolbar({
           </span>
 
           <input
+            ref={searchInput}
             type="search"
             value={filters.search}
             placeholder="Código, nombre, SKU, etiqueta…"
@@ -457,6 +486,26 @@ export default function ProductsToolbar({
       ) : null}
 
 
+      {showActiveFilterChips && chips.length > 0 ? (
+        <div className="products-toolbar__activeFilters" role="group" aria-label="Filtros activos">
+          <span className="products-toolbar__activeCount">Filtros activos ({chips.length})</span>
+          {chips.map(chip => (
+            <button
+              key={chip.key}
+              type="button"
+              className="products-toolbar__filterChip"
+              title={`Quitar filtro ${chip.label}: ${chip.value}`}
+              aria-label={`Quitar filtro ${chip.label}: ${chip.value}`}
+              onClick={() => removeFilter(chip.key)}
+            >
+              <span className="products-toolbar__filterChipLabel">{chip.label}:</span>
+              <span className="products-toolbar__filterChipValue">{chip.value}</span>
+              <X size={14} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       <footer className="products-toolbar__footer">
         <div
           className="products-toolbar__metrics"
@@ -479,7 +528,10 @@ export default function ProductsToolbar({
           <button
             className="products-toolbar__clear"
             type="button"
-            onClick={onClear}
+            onClick={() => {
+              onClear();
+              if (showActiveFilterChips) searchInput.current?.focus();
+            }}
           >
             Limpiar filtros
           </button>

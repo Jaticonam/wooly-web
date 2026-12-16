@@ -17,6 +17,7 @@ import {
 
 import {
   EMPTY_PRODUCT_ADMIN_FILTERS,
+  type ProductAdminFilterState,
 } from "@/modules/products-admin/domain/ProductAdminFilters";
 
 import type {
@@ -30,6 +31,7 @@ function renderToolbar(
   viewMode: ProductAdminViewMode,
   onSortChange = vi.fn(),
   enableSorting = true,
+  extra: { filters?: ProductAdminFilterState; showActiveFilterChips?: boolean; onFiltersChange?: (filters: ProductAdminFilterState) => void } = {},
 ) {
   return render(
     <ProductsToolbar
@@ -49,6 +51,7 @@ function renderToolbar(
       onDensityChange={vi.fn()}
       onToggleColumn={vi.fn()}
       onClear={vi.fn()}
+      {...extra}
     />,
   );
 }
@@ -113,4 +116,25 @@ it.each(["grid", "list", "table"] as const)("mantiene compatibilidad con consumi
   expect(screen.queryByLabelText("Ordenar productos")).not.toBeInTheDocument();
   expect(screen.getByRole("searchbox", { name: "Buscar productos" })).toBeInTheDocument();
   expect(screen.getByRole("group", { name: "Vista de productos" })).toBeInTheDocument();
+});
+
+it("no activa etiquetas en consumidores existentes sin consentimiento explícito", () => {
+  renderToolbar("grid", vi.fn(), false, {
+    filters: { ...EMPTY_PRODUCT_ADMIN_FILTERS, search: "oso", stock: "out" },
+  });
+  expect(screen.queryByRole("group", { name: "Filtros activos" })).not.toBeInTheDocument();
+});
+
+it("muestra referencias desconocidas sin inventar nombres y quita solo el filtro elegido", () => {
+  const filters: ProductAdminFilterState = {
+    search: "oso", categoryId: "categoria-desconocida", campaignId: "campana-desconocida",
+    status: "borrador", stock: "low",
+  };
+  const onFiltersChange = vi.fn();
+  renderToolbar("table", vi.fn(), true, { filters, showActiveFilterChips: true, onFiltersChange });
+  expect(screen.getByText("Filtros activos (5)")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Quitar filtro Categoría: categoria-desconocida" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Quitar filtro Campaña: campana-desconocida" }));
+  expect(onFiltersChange).toHaveBeenCalledExactlyOnceWith({ ...filters, campaignId: "" });
+  expect(screen.getByRole("searchbox", { name: "Buscar productos" })).toHaveFocus();
 });

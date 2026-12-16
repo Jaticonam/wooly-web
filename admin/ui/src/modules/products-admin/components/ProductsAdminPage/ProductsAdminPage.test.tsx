@@ -722,3 +722,50 @@ it("aplica indicadores globales coherentes con los resultados, conserva selecci�
   expect(screen.getByLabelText("Filtrar por estado")).toHaveValue("all");
   expect(publishAdminProduct).not.toHaveBeenCalled();
 });
+
+it("sincroniza los cinco filtros activos, elimina cada uno y conserva orden y selección", () => {
+  const product: Product = {
+    id: "p", code: "PEL-1", title: "Oso", description: "", category: "peluches",
+    price_1: 20, stock: 10, img: "/oso.jpg", status: "publicado", campaigns: ["campaign"],
+  };
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data: [product, { ...product, id: "p2", category: "cajas", title: "Caja", campaigns: [] }],
+    categories: [{ id: "peluches", name: "Peluches" }, { id: "cajas", name: "Cajas" }],
+    isLoading: false, isFullCatalogLoaded: true, error: null, reload: vi.fn(),
+  });
+  render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  const search = screen.getByRole("searchbox", { name: "Buscar productos" });
+  const set = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  fireEvent.change(search, { target: { value: "Oso" } });
+  set("Filtrar por categoría", "peluches");
+  set("Filtrar por estado", "publicado");
+  set("Filtrar por campaña", "campaign");
+  set("Filtrar por stock", "available");
+  set("Ordenar productos", "price-desc");
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
+  expect(screen.getByText("Filtros activos (5)")).toBeInTheDocument();
+  expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:1");
+  expect(screen.getByText("1 seleccionados")).toBeInTheDocument();
+  const removals = [
+    ["Quitar filtro Campaña: Campaña CORE", "Filtrar por campaña", ""],
+    ["Quitar filtro Stock: Disponible", "Filtrar por stock", "all"],
+    ["Quitar filtro Estado: Publicado", "Filtrar por estado", "all"],
+    ["Quitar filtro Categoría: Peluches", "Filtrar por categoría", ""],
+    ["Quitar filtro Búsqueda: Oso", "Buscar productos", ""],
+  ];
+  removals.forEach(([name, label, value], index) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(screen.getByLabelText(label)).toHaveValue(value);
+    if (index < removals.length - 1) expect(screen.getByText(`Filtros activos (${4 - index})`)).toBeInTheDocument();
+    expect(screen.getByLabelText("Ordenar productos")).toHaveValue("price-desc");
+    expect(screen.getByText("1 seleccionados")).toBeInTheDocument();
+  });
+  expect(screen.queryByRole("group", { name: "Filtros activos" })).not.toBeInTheDocument();
+  expect(screen.getByTestId("product-explorer")).toHaveTextContent("products:2");
+  set("Filtrar por categoría", "peluches");
+  fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+  expect(screen.getByRole("button", { name: "Ver todos los productos: 2" })).toHaveAttribute("aria-pressed", "true");
+  expect(search).toHaveFocus();
+  expect(publishAdminProduct).not.toHaveBeenCalled();
+});

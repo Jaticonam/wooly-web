@@ -261,3 +261,23 @@ button.products-admin-page__metric:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   button.products-admin-page__metric { transition: none; }
 }
+
+/* WPM-01B.4 — filtros activos visibles y eliminables sin abrir paneles. */
+.products-admin-page .products-toolbar__activeFilters {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  flex: 1 1 100%; min-width: 0; max-width: 100%;
+}
+.products-admin-page .products-toolbar__activeCount {
+  font-size: 11px; font-weight: 700; color: var(--wooly-ui-muted);
+}
+.products-admin-page .products-toolbar__filterChip {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%;
+  min-height: 30px; padding: 4px 8px; font: inherit; font-size: 12px;
+  border: 1px solid var(--wooly-ui-border); border-radius: var(--wooly-ui-radius-sm);
+  background: var(--wooly-ui-brand-soft); color: var(--wooly-ui-ink);
+  cursor: pointer; text-align: left;
+}
+.products-admin-page .products-toolbar__filterChipLabel { color: var(--wooly-ui-muted); flex-shrink: 0; }
+.products-admin-page .products-toolbar__filterChipValue { overflow-wrap: anywhere; min-width: 0; font-weight: 650; }
+.products-admin-page .products-toolbar__filterChip svg { flex: 0 0 auto; }
+.products-admin-page .products-toolbar__filterChip:hover { border-color: var(--wooly-ui-action); }

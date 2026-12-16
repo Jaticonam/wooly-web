@@ -54,6 +54,7 @@ import {
 
 import {
   areAllVisibleProductsSelected,
+  summarizeProductAdminSelection,
   toggleProductAdminSelection,
   toggleVisibleProductAdminSelection,
 } from "@/modules/products-admin/domain/ProductAdminSelection";
@@ -184,7 +185,10 @@ export default function ProductsAdminPage() {
     [auth.configuration?.campaigns],
   );
   const [publishingProductId, setPublishingProductId] = useState<string | null>(null);
-  const [bulkPublishing, setBulkPublishing] = useState(false);
+  const [bulkReview, setBulkReview] = useState<{
+    brandId: string; products: readonly Product[]; selectedCount: number; outsidePage: number;
+  } | null>(null);
+  const bulkPublishing = bulkReview !== null;
   const publishing = useRef(false);
   const [publishError, setPublishError] = useState("");
   const [publishSuccess, setPublishSuccess] = useState("");
@@ -335,6 +339,23 @@ export default function ProductsAdminPage() {
     [selectedProductIds, visibleProductIds],
   );
 
+  const filteredProductIds = useMemo(() => filteredProducts.map(product => product.id), [filteredProducts]);
+  const allFilteredSelected = areAllVisibleProductsSelected(selectedProductIds, filteredProductIds);
+  const selectionSummary = useMemo(
+    () => summarizeProductAdminSelection(selectedProductIds, filteredProductIds, visibleProductIds),
+    [selectedProductIds, filteredProductIds, visibleProductIds],
+  );
+  const selectedProducts = useMemo(
+    () => products.filter(product => selectedProductIds.has(product.id)),
+    [products, selectedProductIds],
+  );
+  const publicationCandidates = useMemo(
+    () => selectedProducts.filter(product => !["publicado", "published"].includes(normalizedStatus(product))),
+    [selectedProducts],
+  );
+  const bulkScopeAvailable = !!bulkReview && canPublish && bulkReview.brandId === brandId &&
+    bulkReview.products.every(product => publicationCandidates.some(current => current.id === product.id));
+
   const operationalSummary = useMemo(
     () => summarizeProductAdminOperations(filteredProducts),
     [filteredProducts],
@@ -366,18 +387,24 @@ export default function ProductsAdminPage() {
   };
 
   const toggleProductSelection = (product: Product) => {
-    if (!catalogActionsReady || !products.some(current => current.id === product.id)) return;
+    if (!catalogActionsReady || bulkPublishing || !products.some(current => current.id === product.id)) return;
     setSelectedProductIds((current) => toggleProductAdminSelection(current, product.id));
   };
 
   const toggleVisibleSelection = () => {
-    if (!catalogActionsReady) return;
+    if (!catalogActionsReady || bulkPublishing) return;
     setSelectedProductIds((current) =>
       toggleVisibleProductAdminSelection(current, visibleProductIds),
     );
   };
 
+  const toggleFilteredSelection = () => {
+    if (!catalogActionsReady || bulkPublishing || filteredProductIds.length === 0) return;
+    setSelectedProductIds(current => toggleVisibleProductAdminSelection(current, filteredProductIds));
+  };
+
   const clearSelection = () => {
+    if (bulkPublishing) return;
     setSelectedProductIds(new Set<string>());
   };
 
@@ -389,20 +416,20 @@ export default function ProductsAdminPage() {
   };
 
   const publishSelectedProducts = () => {
-    if (!canPublish || !brandId || publishing.current || publicationReview) return;
-    if (selectedProductIds.size === 0) return;
-    setBulkPublishing(true);
+    if (!canPublish || !brandId || publishing.current || publicationReview || bulkPublishing) return;
+    if (publicationCandidates.length === 0) return;
+    // Congelar el alcance revisado: un rerender o una recarga no reinician el diálogo.
+    setBulkReview({
+      brandId,
+      products: publicationCandidates,
+      selectedCount: selectedProducts.length,
+      outsidePage: publicationCandidates.filter(product => !visibleProductIds.includes(product.id)).length,
+    });
   };
-  const prepareCatalog = () => {
-    if (!catalogActionsReady) return;
-    const eligible = products
-      .filter(product => selectedProductIds.has(product.id))
-      .map(product => product.id);
-
-    if (eligible.length === 0) return;
-
+  const openCatalogs = () => {
+    if (!catalogActionsReady || bulkPublishing || selectedProducts.length === 0) return;
     navigate("/admin/catalogos", {
-      state: createCatalogWorkspaceHandoff(eligible),
+      state: createCatalogWorkspaceHandoff(selectedProducts.map(product => product.id)),
     });
   };
   return (
@@ -424,7 +451,7 @@ export default function ProductsAdminPage() {
             </div>
 
             <p>
-              Explora y selecciona productos para preparar catálogos y futuras salidas comerciales.
+              Explora y administra productos. Envía una selección al módulo Catálogos cuando lo necesites.
             </p>
           </div>
 
@@ -534,7 +561,15 @@ export default function ProductsAdminPage() {
           <div className="products-admin-page__selectionSummary">
             <strong>{selectedProductIds.size} seleccionados</strong>
 
-            <span>La selección se conserva entre páginas y filtros. Las operaciones incluyen todos los seleccionados.</span>
+            {isReady ? (
+              <span className="products-admin-page__selectionBreakdown">
+                En esta página: {selectionSummary.onPage} · Otras páginas: {selectionSummary.otherPages} · Fuera de filtros: {selectionSummary.outsideFilters}
+              </span>
+            ) : <span>Alcance de selección sin verificar.</span>}
+            <span>Las operaciones incluyen productos seleccionados aunque no se muestren en esta página.</span>
+            {isReady && selectedProducts.length > 0 ? (
+              <span>Para revisión de publicación: {publicationCandidates.length} · Ya publicados excluidos: {selectedProducts.length - publicationCandidates.length}</span>
+            ) : null}
           </div>
 
           <div className="products-admin-page__selectionActions">
@@ -542,24 +577,32 @@ export default function ProductsAdminPage() {
               type="button"
               onClick={toggleVisibleSelection}
               title="Seleccionar o deseleccionar únicamente los productos de esta página"
-              disabled={!catalogActionsReady || visibleProductIds.length === 0}
+              disabled={!catalogActionsReady || bulkPublishing || visibleProductIds.length === 0}
             >
               {allVisibleSelected ? "Deseleccionar visibles" : "Seleccionar visibles"}
             </button>
 
             <button
-              className="is-primary"
               type="button"
-              disabled={!catalogActionsReady || selectedProductIds.size === 0}
-              onClick={prepareCatalog}
+              onClick={toggleFilteredSelection}
+              disabled={!catalogActionsReady || bulkPublishing || filteredProductIds.length === 0}
+              title="Afecta todos los resultados de los filtros, incluidas otras páginas; conserva la selección fuera de filtros"
+            >
+              {allFilteredSelected ? "Deseleccionar resultados" : "Seleccionar todos los resultados"} ({filteredProductIds.length})
+            </button>
+            <button
+              type="button"
+              disabled={!catalogActionsReady || bulkPublishing || selectedProducts.length === 0}
+              onClick={openCatalogs}
+              title="Abrir Catálogos con todos los productos seleccionados. No genera ningún catálogo."
             >
               <FileStack size={14} strokeWidth={1.9} aria-hidden="true" />
-              Preparar catálogo
+              Ir a Catálogos
             </button>
             <button
               className="is-primary"
               type="button"
-              disabled={!canPublish || selectedProductIds.size === 0 ||
+              disabled={!canPublish || publicationCandidates.length === 0 ||
                 bulkPublishing || !!publishingProductId}
               onClick={() => void publishSelectedProducts()}
             >
@@ -578,7 +621,7 @@ export default function ProductsAdminPage() {
             </button>
 
             {selectedProductIds.size > 0 ? (
-              <button className="is-clear" type="button" onClick={clearSelection}>
+              <button className="is-clear" type="button" disabled={bulkPublishing} onClick={clearSelection}>
                 <X size={13} strokeWidth={2} aria-hidden="true" />
                 Limpiar
               </button>
@@ -598,9 +641,9 @@ export default function ProductsAdminPage() {
           columns={columns}
           selectedProductIds={selectedProductIds}
           onSelectProduct={product => { if (catalogActionsReady) setSelectedProduct(product); }}
-          onPublishProduct={canPublish ? publishProduct : undefined}
+          onPublishProduct={canPublish && !bulkPublishing ? publishProduct : undefined}
           publishingProductId={publishingProductId}
-          onToggleProductSelection={catalogActionsReady ? toggleProductSelection : undefined}
+          onToggleProductSelection={catalogActionsReady && !bulkPublishing ? toggleProductSelection : undefined}
         /> : (
           <section className="products-admin-page__catalogNotice" role={error ? "alert" : "status"}>
             <strong>{error ? "Catálogo no disponible" : isLoading ? "Cargando catálogo" : "Catálogo sin verificar"}</strong>
@@ -683,16 +726,14 @@ export default function ProductsAdminPage() {
 
 
       </main>
-        <BulkProductPublicationDialog
-          open={bulkPublishing}
-          catalogAvailable={catalogActionsReady && canPublish}
-          brandId={brandId}
-          products={products.filter(
-            (product) =>
-              selectedProductIds.has(product.id) &&
-              !["publicado", "published"].includes(normalizedStatus(product))
-          )}
-          onClose={() => setBulkPublishing(false)}
+        {bulkReview ? <BulkProductPublicationDialog
+          open
+          catalogAvailable={bulkScopeAvailable}
+          brandId={bulkReview.brandId}
+          products={bulkReview.products}
+          selectedCount={bulkReview.selectedCount}
+          outsidePage={bulkReview.outsidePage}
+          onClose={() => setBulkReview(null)}
           onPublished={async (ids) => {
             const done = new Set(ids);
             setSelectedProductIds((current) =>
@@ -700,7 +741,7 @@ export default function ProductsAdminPage() {
             );
             await reload();
           }}
-        />
+        /> : null}
     </AdminShell>
   );
 }

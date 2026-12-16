@@ -6,6 +6,7 @@ import {
 
 import {
   areAllVisibleProductsSelected,
+  summarizeProductAdminSelection,
   toggleProductAdminSelection,
   toggleVisibleProductAdminSelection,
 } from "./ProductAdminSelection";
@@ -66,4 +67,14 @@ describe("ProductAdminSelection", () => {
 
     expect([...result]).toEqual(["FUERA"]);
   });
+});
+
+it("distingue página, otras páginas y fuera de filtros sin duplicar selección", () => {
+  const selected = new Set(["A", "B", "C", "D"]);
+  expect(summarizeProductAdminSelection(selected, ["A", "B", "B", "E"], ["A", "A", "E"]))
+    .toEqual({ total: 4, onPage: 1, otherPages: 1, outsideFilters: 2 });
+  const added = toggleVisibleProductAdminSelection(selected, ["A", "B", "E"]);
+  expect([...added]).toEqual(["A", "B", "C", "D", "E"]);
+  expect([...toggleVisibleProductAdminSelection(added, ["A", "B", "E"])]).toEqual(["C", "D"]);
+  expect([...selected]).toEqual(["A", "B", "C", "D"]);
 });

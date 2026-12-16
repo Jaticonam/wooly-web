@@ -307,3 +307,7 @@ button.products-admin-page__metric:disabled { cursor: default; }
 }
 .products-admin-page__pageControls button:hover:not(:disabled) { border-color: var(--wooly-ui-action); }
 .products-admin-page__pageRange { color: var(--wooly-ui-muted); font-variant-numeric: tabular-nums; }
+
+/* WPM-01D — alcance de selección explícito, incluso fuera de la página. */
+.products-admin-page__selectionSummary { min-width: 0; }
+.products-admin-page__selectionSummary .products-admin-page__selectionBreakdown { color: var(--wooly-ui-ink); font-variant-numeric: tabular-nums; }

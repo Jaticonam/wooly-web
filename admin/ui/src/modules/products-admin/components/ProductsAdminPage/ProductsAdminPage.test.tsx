@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { fireEvent, act, within, render, screen, waitFor } from "@testing-library/react";
 
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -195,7 +195,7 @@ describe("ProductsAdminPage", () => {
 
     expect(
       screen.getByRole("button", {
-        name: /Preparar catálogo/,
+        name: /Ir a Catálogos/,
       }),
     ).toBeDisabled();
     expect(screen.queryByText("Crear producto")).not.toBeInTheDocument();
@@ -569,7 +569,7 @@ it.each(["loading", "error", "unverified"] as const)("no presenta ceros ni opera
     expect(metric).toHaveAttribute("aria-pressed", "false");
   }
   expect(screen.getByRole("button", { name: "Seleccionar visibles" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: /Preparar catálogo/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Ir a Catálogos/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: /Publicar seleccionados/ })).toBeDisabled();
   expect(screen.queryByTestId("product-explorer")).not.toBeInTheDocument();
   expect(screen.getByText(state === "error" ? /No se pudo consultar JUNG CORE/ : state === "loading" ? /Consultando productos y categorías/ : /Todavía no hay una lectura/)).toBeInTheDocument();
@@ -837,4 +837,52 @@ it("ajusta la página al reducirse el catálogo confirmado y oculta navegación 
   vi.mocked(useAdminProducts).mockReturnValue({ ...catalog, isFullCatalogLoaded: false, error: new Error("offline") });
   view.rerender(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
   expect(screen.queryByRole("navigation", { name: "Paginación de productos" })).not.toBeInTheDocument();
+});
+
+it("selecciona todos los resultados sin perder IDs fuera de filtros y transfiere solo IDs a Catálogos", () => {
+  const data: Product[] = Array.from({ length: 61 }, (_, i) => ({
+    id: `p${i + 1}`, title: i === 60 ? "Caja" : `Oso ${i + 1}`, description: "",
+    category: i === 60 ? "cajas" : "peluches", price_1: 10, img: "", status: "borrador",
+  }));
+  const reload = vi.fn();
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data, categories: [{ id: "peluches", name: "Peluches" }, { id: "cajas", name: "Cajas" }],
+    isLoading: false, isFullCatalogLoaded: true, error: null, reload,
+  });
+  function CatalogDestination() {
+    const location = useLocation();
+    return <pre data-testid="catalog-handoff">{JSON.stringify(location.state)}</pre>;
+  }
+  render(<MemoryRouter initialEntries={["/admin"]}><Routes>
+    <Route path="/admin" element={<ProductsAdminPage />} />
+    <Route path="/admin/catalogos" element={<CatalogDestination />} />
+  </Routes></MemoryRouter>);
+  const category = screen.getByLabelText("Filtrar por categoría");
+  fireEvent.change(category, { target: { value: "cajas" } });
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
+  fireEvent.change(category, { target: { value: "peluches" } });
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar todos los resultados (60)" }));
+  expect(screen.getByText("61 seleccionados")).toBeInTheDocument();
+  expect(screen.getByText("En esta página: 50 · Otras páginas: 10 · Fuera de filtros: 1")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Deseleccionar resultados (60)" }));
+  expect(screen.getByText("1 seleccionados")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar todos los resultados (60)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ir a Catálogos" }));
+  expect(JSON.parse(screen.getByTestId("catalog-handoff").textContent!)).toEqual({
+    version: 1, source: "product-explorer", productIds: data.map(product => product.id),
+  });
+  expect(reload).not.toHaveBeenCalled();
+  expect(publishAdminProduct).not.toHaveBeenCalled();
+});
+
+it("bloquea la publicación masiva cuando toda la selección ya está publicada", () => {
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data: [{ id: "p", title: "Publicado", category: "flores", description: "", img: "", price_1: 10, status: "publicado" }],
+    categories: [], isLoading: false, isFullCatalogLoaded: true, error: null, reload: vi.fn(),
+  });
+  render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
+  expect(screen.getByRole("button", { name: "Publicar seleccionados" })).toBeDisabled();
+  expect(screen.getByText("Para revisión de publicación: 0 · Ya publicados excluidos: 1")).toBeInTheDocument();
+  expect(publishAdminProduct).not.toHaveBeenCalled();
 });

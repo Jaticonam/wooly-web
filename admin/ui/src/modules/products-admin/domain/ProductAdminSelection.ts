@@ -47,3 +47,22 @@ export function toggleVisibleProductAdminSelection(
 
   return next;
 }
+
+/** Partición disjunta de la selección, independientemente del orden visual. */
+export function summarizeProductAdminSelection(
+  selected: ReadonlySet<string>,
+  filteredIds: readonly string[],
+  pageIds: readonly string[],
+) {
+  const filtered = new Set(filteredIds);
+  const page = new Set(pageIds);
+  let onPage = 0;
+  let otherPages = 0;
+  let outsideFilters = 0;
+  for (const id of selected) {
+    if (page.has(id)) onPage++;
+    else if (filtered.has(id)) otherPages++;
+    else outsideFilters++;
+  }
+  return { total: selected.size, onPage, otherPages, outsideFilters };
+}

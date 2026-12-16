@@ -42,6 +42,8 @@ interface Props {
   catalogAvailable?: boolean;
   brandId?: string;
   products: readonly Product[];
+  selectedCount?: number;
+  outsidePage?: number;
   onClose: () => void;
   onPublished: (ids: string[]) => Promise<void>;
 }
@@ -51,6 +53,8 @@ export default function BulkProductPublicationDialog({
   catalogAvailable = true,
   brandId,
   products,
+  selectedCount = products.length,
+  outsidePage = 0,
   onClose,
   onPublished,
 }: Props) {
@@ -266,7 +270,7 @@ export default function BulkProductPublicationDialog({
             Publicar seleccionados
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-600">
-            Wooly · Revisión individual mediante JUNG CORE
+            Wooly · Revisión individual mediante JUNG CORE. Alcance fijo: {products.length} de {selectedCount} seleccionados; {selectedCount - products.length} ya publicados excluidos. {outsidePage} candidatos fuera de la página actual.
           </DialogDescription>
         </DialogHeader>
 
@@ -528,7 +532,7 @@ export default function BulkProductPublicationDialog({
           })}
 
           {!catalogAvailable && !publishing && !finished ? (
-            <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">La lectura del catálogo no está disponible. Cancela y actualiza desde CORE antes de publicar.</p>
+            <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">La lectura del catálogo no está disponible. El alcance ya no está verificado. Cancela y vuelve a revisar la selección antes de publicar.</p>
           ) : null}
           {generalError ? (
             <p

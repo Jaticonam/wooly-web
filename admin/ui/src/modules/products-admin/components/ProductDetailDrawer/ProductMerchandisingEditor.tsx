@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { Save, RotateCcw, Tag } from "lucide-react";
 import {
   loadAdminProductDetail,
   loadBrandAdminConfiguration,
@@ -74,6 +75,12 @@ export default function ProductMerchandisingEditor({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const submitting = useRef(false);
+  const priorityNumber = Number(priority);
+  const priorityValid = /^\d+$/.test(priority.trim()) && Number.isInteger(priorityNumber) &&
+    priorityNumber >= 0 && priorityNumber <= 2147483647;
+  const next: Merchandising = { priority: priorityNumber, manualBadgeCodes: [...new Set(codes)].sort() };
+  const dirty = baseline !== undefined && (baseline === null || !same(baseline, next));
+  const canSave = dirty && priorityValid && !busy;
 
   async function read() {
     return decode(
@@ -135,10 +142,7 @@ export default function ProductMerchandisingEditor({
     const number = Number(priority);
 
     if (
-      !priority.trim() ||
-      !Number.isInteger(number) ||
-      number < 0 ||
-      number > 2147483647
+      !priorityValid
     ) {
       setError("La prioridad debe ser un entero no negativo.");
       return;
@@ -203,7 +207,7 @@ export default function ProductMerchandisingEditor({
 
   const available = [
     ...badges,
-    ...codes.filter(
+    ...(baseline?.manualBadgeCodes ?? []).filter(
       code => !badges.some(badge => badge.code === code),
     ).map(code => ({
       code,
@@ -212,73 +216,60 @@ export default function ProductMerchandisingEditor({
   ];
 
   return (
-    <section
-      id="product-merchandising-editor"
-      className="space-y-3 rounded-lg border p-4"
-    >
-      <h3 className="font-semibold">
-        Merchandising comercial
-      </h3>
-
-      {baseline === null && (
-        <p className="text-sm text-amber-700">
-          Falta registrar merchandising para publicar.
-        </p>
-      )}
-
-      <label className="block text-sm">
-        Prioridad comercial
-        <input
-          type="number"
-          min="0"
-          step="1"
-          value={priority}
-          disabled={busy || baseline === undefined}
-          onChange={event => setPriority(event.target.value)}
-          className="mt-1 block w-full rounded border p-2"
-        />
-      </label>
-
-      <div className="space-y-2">
-        <p className="text-sm font-medium">
-          Etiquetas comerciales
-        </p>
-
-        {available.length === 0 && (
-          <p className="text-sm">Sin etiquetas disponibles.</p>
-        )}
-
-        {available.map(badge => (
-          <label
-            key={badge.code}
-            className="flex items-center gap-2 text-sm"
-          >
-            <input
-              type="checkbox"
-              disabled={busy || baseline === undefined}
-              checked={codes.includes(badge.code)}
-              onChange={event => setCodes(previous =>
-                event.target.checked
-                  ? [...new Set([...previous, badge.code])]
-                  : previous.filter(code => code !== badge.code)
-              )}
-            />
-            {badge.label}
-          </label>
-        ))}
+    <section id="product-merchandising-editor" className="product-merch-editor create-product-panel" aria-label="Merchandising comercial" aria-busy={busy || (baseline === undefined && !error)}>
+      <div className="product-merch-editor__heading">
+        <h3>Merchandising comercial</h3><span>CORE TEST</span>
       </div>
-
+      {baseline === undefined && !error && <p>Cargando merchandising…</p>}
+      {baseline === null && <p className="product-merch-editor__notice">Sin registro de merchandising. Guarda para registrar la configuración inicial en CORE TEST.</p>}
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
-
-      <button
-        type="button"
-        disabled={busy || baseline === undefined}
-        onClick={() => void save()}
-        className="wooly-button--primary rounded-lg px-4 py-2"
-      >
-        {busy ? "Guardando..." : "Guardar merchandising"}
-      </button>
+      {baseline !== undefined && (
+        <>
+          <fieldset className="create-product-panel__section" disabled={busy}>
+            <legend>Configuración comercial</legend>
+            <div className="product-merch-editor__priority">
+              <label className="create-product-panel__field">
+                Prioridad comercial
+                <input type="number" inputMode="numeric" min="0" max="2147483647" step="1" value={priority}
+                  aria-invalid={!priorityValid} onChange={event => setPriority(event.target.value)} />
+              </label>
+              <p className={!priorityValid ? "is-invalid" : undefined}>{!priorityValid ? "Introduce un entero de 0 a 2147483647." : baseline === null ? "Valor inicial propuesto: 0" : `Prioridad registrada: ${baseline.priority}`}</p>
+            </div>
+            <div className="product-merch-editor__heading">
+              <strong>Etiquetas comerciales</strong><span>{codes.length} seleccionadas</span>
+            </div>
+            {available.length === 0 ? <p>Sin etiquetas disponibles.</p> : (
+              <div className="product-merch-editor__badges" role="group" aria-label="Etiquetas comerciales editables">
+                {available.map(badge => {
+                  const active = badges.some(item => item.code === badge.code);
+                  return (
+                    <label key={badge.code} className={`product-merch-editor__badge${codes.includes(badge.code) ? " is-selected" : ""}`}>
+                      <input type="checkbox" checked={codes.includes(badge.code)}
+                        onChange={event => setCodes(previous => event.target.checked
+                          ? [...new Set([...previous, badge.code])]
+                          : previous.filter(code => code !== badge.code))} />
+                      <span><Tag size={13} aria-hidden="true" />{badge.label}</span>
+                      {!active && <small>Registro histórico · solo relación existente</small>}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            <p className="product-merch-editor__hint">Solo se modifican prioridad y etiquetas manuales. Las campañas se consultan por separado.</p>
+          </fieldset>
+          <div className="create-product-panel__actions">
+            <span className="create-product-panel__actionsNote">{busy ? "Procesando · CORE TEST" : baseline === null ? "Registro inicial pendiente · CORE TEST" : dirty ? "Cambios sin guardar · CORE TEST" : "Sin cambios · CORE TEST"}</span>
+            {dirty && <button type="button" className="wooly-button--neutral" disabled={busy}
+              onClick={() => { setPriority(String(baseline?.priority ?? 0)); setCodes(baseline?.manualBadgeCodes ?? []); setError(""); setMessage(""); }}>
+              <RotateCcw size={15} aria-hidden="true" /> Descartar cambios
+            </button>}
+            <button type="button" disabled={!canSave} onClick={() => void save()} className="wooly-button--primary">
+              <Save size={15} aria-hidden="true" /> {busy ? "Guardando..." : baseline === null ? "Registrar merchandising" : "Guardar merchandising"}
+            </button>
+          </div>
+        </>
+      )}
     </section>
   );
 }

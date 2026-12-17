@@ -83,9 +83,9 @@ export default function ProductDetailDrawer({
     imageLoadFailed: images.some(item => !item.url || failedImages.has(item.key)),
   });
   const canPublish = Boolean(onPublish) && !["publicado", "published"].includes(String(product.status ?? "").trim().toLowerCase());
-  const campaignNames = (product.campaigns ?? [])
-    .map(id => campaigns.find(campaign => campaign.id === id))
-    .filter((campaign): campaign is Campaign => Boolean(campaign));
+  const campaignRelations = [...new Set(product.campaigns ?? [])].map(id => ({
+    id, campaign: campaigns.find(campaign => campaign.id === id),
+  }));
   const priceTiers = PRICE_TIERS
     .map(([quantity, field]) => ({ quantity, price: product[field] }))
     .filter((tier): tier is { quantity: typeof PRICE_TIERS[number][0]; price: number } => isValidPrice(tier.price));
@@ -349,16 +349,18 @@ export default function ProductDetailDrawer({
             </section>
           </div>
           <div {...panelProps("commercial")}>
-            <section className="product-detail-drawer__section">
-              <h3>Información adicional</h3>
-              <dl className="product-detail-drawer__identity"><div><dt>Prioridad</dt><dd>{product.priority ?? "No especificada"}</dd></div></dl>
-            </section>
-            <section className="product-detail-drawer__section">
-              <h3>Campañas</h3>
-              {campaignNames.length > 0 ? <div className="product-detail-drawer__campaigns">{campaignNames.map(campaign => <span key={campaign.id}>{campaign.name}</span>)}</div> : <p>Sin campañas asociadas.</p>}
-            </section>
-            <section className="product-detail-drawer__section">
-              <h3>Etiquetas comerciales</h3>
+            <section className="product-detail-drawer__section product-profile-commercial">
+              <h3>Resumen comercial</h3>
+              <div className="product-profile-commercial__metrics">
+                <div><span>Prioridad</span><strong>{product.priority ?? "No informada"}</strong></div>
+                <div><span>Campañas asociadas</span><strong>{campaignRelations.length}</strong></div>
+                <div><span>Etiquetas registradas</span><strong>{product.badges?.length ?? 0}</strong></div>
+              </div>
+              <div className="product-profile-commercial__heading"><h3>Campañas</h3><span><Lock size={12} aria-hidden="true" /> Consulta</span></div>
+              {campaignRelations.length ? <div className="product-detail-drawer__campaigns">
+                {campaignRelations.map(({ id, campaign }) => <span key={id}>{campaign?.name ?? `Campaña sin datos: ${id}`}</span>)}
+              </div> : <p>Sin campañas asociadas.</p>}
+              <h3>Etiquetas registradas</h3>
               {product.badges?.length ? <div className="product-detail-drawer__campaigns">{product.badges.map((badge, index) => <span key={`${badge}-${index}`}>{badge}</span>)}</div> : <p>Sin etiquetas registradas.</p>}
             </section>
             {editBlocked ? blockedAction("Editar merchandising") : sectionEditors?.commercial}

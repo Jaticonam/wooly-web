@@ -35,6 +35,14 @@ const renderDrawer = (item: Product = product) => render(
 );
 
 describe("ProductDetailDrawer", () => {
+  it("conserva campañas asociadas incluso si faltan sus definiciones y no ofrece edición de campaña", () => {
+    renderDrawer({ ...product, campaigns: ["novio", "unknown-id"] });
+    fireEvent.click(screen.getByRole("tab", { name: "Comercial" }));
+    const panel = screen.getByRole("tabpanel", { name: "Comercial" });
+    expect(within(panel).getByText("Día del Novio")).toBeVisible();
+    expect(within(panel).getByText("Campaña sin datos: unknown-id")).toBeVisible();
+    expect(within(panel).queryByRole("button", { name: /editar campaña/i })).not.toBeInTheDocument();
+  });
   it("usa activos canónicos y permite consultar datos sin habilitar mutaciones", () => {
     const primary: ProductMediaAsset = {
       assetId: "asset-1", url: "https://example.com/canonical.jpg", thumbnailUrl: "https://example.com/thumb.jpg",

@@ -55,16 +55,16 @@ describe("ProductDetailDrawer", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Publicación" }));
     expect(screen.getByText("Sin observaciones comerciales.")).toBeVisible();
     expect(screen.queryByRole("button", { name: /editar/i })).not.toBeInTheDocument();
-    expect(screen.getByText("Desde S/ 4.10 por volumen")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Precios comerciales del resumen" })).getByText("S/ 4.10")).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "Precios" }));
-    expect(screen.getByText("S/ 4.10")).toBeVisible();
+    expect(within(screen.getByRole("tabpanel", { name: "Precios" })).getByText("S/ 4.10")).toBeVisible();
     expect(screen.getByText("Operaciones")).toBeInTheDocument();
   });
 
   it("presenta oferta por separado, sin reemplazar ni tachar precios de la BD", () => {
     renderDrawer({ ...product, price_offer: 4.5 });
     expect(screen.getByText("Precio oferta")).toBeInTheDocument();
-    expect(screen.getByText("S/ 4.50")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Precios comerciales del resumen" })).getByText("S/ 4.50")).toBeVisible();
     const rows = [...document.querySelectorAll(".product-detail-drawer__priceRow")];
     expect(rows).toHaveLength(4);
     expect(rows.map((row) => row.textContent?.replace(/\s/g, " "))).toEqual([
@@ -72,6 +72,39 @@ describe("ProductDetailDrawer", () => {
       "Desde 12 un.S/ 4.70", "Desde 100 un.S/ 4.10",
     ]);
     expect(document.querySelector("del")).toBeNull();
+  });
+
+  it("muestra las cinco escalas y la oferta simultáneamente en el resumen", () => {
+    renderDrawer({ ...product, price_50: 4.4, price_offer: 4.5 });
+    const summary = screen.getByRole("region", { name: "Precios comerciales del resumen" });
+    const cards = [...summary.querySelectorAll(".product-detail-drawer__quickPrice")];
+    expect(cards).toHaveLength(6);
+    expect(cards.map(card => card.textContent?.replace(/\s/g, " "))).toEqual([
+      "1 unidadS/ 5.50", "3 unidadesS/ 5.00", "12 unidadesS/ 4.70",
+      "50 unidadesS/ 4.40", "100 unidadesS/ 4.10", "Precio ofertaS/ 4.50",
+    ]);
+    expect(cards[0]).toHaveClass("is-unit");
+    expect(cards[5]).toHaveClass("is-offer");
+    expect(screen.getByText(product.description)).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Precios" }));
+    expect(summary).toBeVisible();
+    expect(screen.getByText(product.description)).toBeVisible();
+  });
+
+  it("omite tramos inválidos y ofertas que no cumplen la política existente", () => {
+    renderDrawer({ ...product, price_3: 0, price_12: NaN, price_50: -4, price_100: 4.1, price_offer: 6 });
+    const summary = screen.getByRole("region", { name: "Precios comerciales del resumen" });
+    expect(summary.querySelectorAll(".product-detail-drawer__quickPrice")).toHaveLength(2);
+    expect(within(summary).getByText("1 unidad")).toBeVisible();
+    expect(within(summary).getByText("100 unidades")).toBeVisible();
+    expect(within(summary).queryByText("Precio oferta")).not.toBeInTheDocument();
+  });
+
+  it("no simula precio cuando el catálogo no registra ninguno", () => {
+    renderDrawer({ ...product, price_1: 0, price_3: null, price_12: null, price_50: null, price_100: null, price_offer: null });
+    const summary = screen.getByRole("region", { name: "Precios comerciales del resumen" });
+    expect(within(summary).getByText("Sin precios registrados.")).toBeVisible();
+    expect(summary.querySelectorAll(".product-detail-drawer__quickPrice")).toHaveLength(0);
   });
 
   it("navega imágenes con flechas compactas", () => {

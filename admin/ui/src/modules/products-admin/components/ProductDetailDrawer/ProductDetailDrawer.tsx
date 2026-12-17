@@ -169,25 +169,37 @@ export default function ProductDetailDrawer({
                 <code>{product.code?.trim() || "Sin código"}</code>
                 <span className="product-detail-drawer__category">{product.category || "Sin categoría"}</span>
               </div>
-              <div className="product-detail-drawer__summary">
-                <div className={presentation.offerPriceLabel ? "is-offer" : undefined}>
-                  <Tag size={17} aria-hidden="true" />
-                  <span>{presentation.offerPriceLabel ? "Precio oferta" : "Precio unitario"}</span>
-                  <strong>{presentation.offerPriceLabel ?? presentation.unitPriceLabel}</strong>
-                </div>
-                <div>
-                  <Package size={17} aria-hidden="true" /><span>Inventario</span>
-                  <strong className={`is-${presentation.stockTone}`}>{presentation.stockLabel}</strong>
-                </div>
-                <div>
-                  <Tag size={17} aria-hidden="true" /><span>Escala por volumen</span>
-                  <strong>{presentation.volumePriceLabel}</strong>
-                </div>
+              <div className={`product-detail-drawer__stock is-${presentation.stockTone}`}>
+                <Package size={15} aria-hidden="true" /><span>Inventario</span>
+                <strong>{presentation.stockLabel}</strong>
               </div>
+              <section className="product-detail-drawer__quickPrices" aria-label="Precios comerciales del resumen">
+                <h3>Precios comerciales</h3>
+                {priceTiers.length > 0 || presentation.offerPriceLabel ? (
+                  <div className="product-detail-drawer__quickPriceGrid">
+                    {priceTiers.map(tier => (
+                      <div key={tier.quantity} className={`product-detail-drawer__quickPrice${tier.quantity === 1 ? " is-unit" : ""}`}>
+                        <span>{tier.quantity === 1 ? "1 unidad" : `${tier.quantity} unidades`}</span>
+                        <strong>{formatMoney(tier.price)}</strong>
+                      </div>
+                    ))}
+                    {presentation.offerPriceLabel && (
+                      <div className="product-detail-drawer__quickPrice is-offer">
+                        <span>Precio oferta</span><strong>{presentation.offerPriceLabel}</strong>
+                      </div>
+                    )}
+                  </div>
+                ) : <p>Sin precios registrados.</p>}
+                {!isValidPrice(product.price_1) && priceTiers.length > 0 && <p>Precio unitario no disponible.</p>}
+              </section>
               <dl className="product-detail-drawer__identity">
                 <div><dt>Código de barras</dt><dd>{product.barcode?.trim() || "Sin asignar"}</dd></div>
                 <div><dt>SUNAT</dt><dd>{product.sunatCode?.trim() || "Sin asignar"}</dd></div>
               </dl>
+              <section className="product-detail-drawer__description">
+                <h3>Descripción comercial</h3>
+                <p>{product.description?.trim() || "Sin descripción comercial."}</p>
+              </section>
               <div className="product-detail-drawer__operations">
                 <strong>Operaciones</strong>
                 {canPublish ? (
@@ -214,14 +226,9 @@ export default function ProductDetailDrawer({
               Los editores siguen sujetos al gate original del padre. */}
           <div {...panelProps("general")}>
             <section className="product-detail-drawer__section">
-              <h3>Identificación del producto</h3>
-              <dl className="product-detail-drawer__identity">
-                <div><dt>Código interno</dt><dd>{product.code?.trim() || "Sin código"}</dd></div>
-                <div><dt>Nombre comercial</dt><dd>{product.title}</dd></div>
-                <div><dt>Categoría</dt><dd>{product.category || "Sin categoría"}</dd></div>
-              </dl>
+              <h3>Gestión de datos generales</h3>
+              {!(sectionEditors?.general ?? commercialEditor) && <p>Los datos de identificación y descripción se muestran en el resumen. Edición no disponible en esta sesión.</p>}
             </section>
-            <section className="product-detail-drawer__section"><h3>Descripción</h3><p>{product.description?.trim() || "Sin descripción comercial."}</p></section>
             {sectionEditors?.general ?? commercialEditor}
           </div>
           <div {...panelProps("prices")}>
@@ -230,7 +237,7 @@ export default function ProductDetailDrawer({
               {priceTiers.length > 0 ? <div className="product-detail-drawer__priceList">
                 {priceTiers.map(tier => <div key={tier.quantity} className="product-detail-drawer__priceRow"><span>Desde {tier.quantity} un.</span><strong>{formatMoney(tier.price)}</strong></div>)}
               </div> : <p>Este producto no tiene precios registrados.</p>}
-              {presentation.offerPriceLabel && <p>Oferta registrada en catálogo.</p>}
+              {presentation.offerPriceLabel && <p>Oferta registrada en catálogo: {presentation.offerPriceLabel}</p>}
             </section>
             {sectionEditors?.prices}
           </div>

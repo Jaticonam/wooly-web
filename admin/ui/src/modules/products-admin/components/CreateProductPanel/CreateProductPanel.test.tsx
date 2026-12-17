@@ -227,3 +227,48 @@ it("envía 6u solo cuando el importe se registra expresamente", async () => {
   await screen.findByText("Producto creado correctamente");
   expect(core.create).toHaveBeenCalledWith(expect.objectContaining({ tiers: [{minimumQuantity:1,unitPrice:10},{minimumQuantity:6,unitPrice:8.5}] }));
 });
+
+it("muestra identidad existente y bloquea el alta sin realizar POST", async () => {
+  const core = {...provider(), checkIdentity: vi.fn().mockResolvedValue({
+    query:{brandId:options.id,code:"CT-554"}, pending:null,
+    matches:[{id:"existing",code:"CT-554",barcode:null,name:"Producto existente",status:"DRAFT",matchedBy:["code"]}],
+  })};
+  const open = vi.fn().mockReturnValue(true);
+  render(<CreateProductPanel provider={core} onOpenExisting={open} />);
+  await fill();
+  fireEvent.click(screen.getByRole("button",{name:"Verificar código y barras"}));
+  await screen.findByText("Producto existente");
+  expect(screen.getByRole("button",{name:"Crear producto"})).toBeDisabled();
+  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+  try {
+    fireEvent.click(screen.getByRole("button",{name:"Abrir producto existente"}));
+    expect(open).toHaveBeenCalledWith("existing");
+    expect(core.create).not.toHaveBeenCalled();
+  } finally { confirm.mockRestore(); }
+});
+it("restaura un alta pendiente al reabrir y no permite reenvío sin coincidencia", async () => {
+  const pending = {brandId:options.id,code:"CT-554",attemptId:"attempt",startedAt:"2026-12-17T00:00:00Z"};
+  const core={...provider(),recoverPending:vi.fn().mockResolvedValue({query:pending,pending,matches:[]}),acknowledgePending:vi.fn()};
+  render(<CreateProductPanel provider={core} />);
+  fireEvent.click(screen.getByRole("button",{name:"+ Crear producto"}));
+  await screen.findByText(/Intento pendiente: CT-554/);
+  expect(screen.getByRole("button",{name:"Crear producto"})).toBeDisabled();
+  expect(screen.queryByRole("button",{name:"Reconocer identidad existente"})).not.toBeInTheDocument();
+  expect(core.create).not.toHaveBeenCalled();
+  expect(core.acknowledgePending).not.toHaveBeenCalled();
+});
+
+it("reconoce solo una coincidencia exacta y no declara creada la identidad pendiente", async () => {
+  const pending={brandId:options.id,code:"CT-554",barcode:"001",attemptId:"attempt",startedAt:"2026-12-17T00:00:00Z"};
+  const core={...provider(),recoverPending:vi.fn().mockResolvedValue({query:pending,pending,matches:[{id:"existing",code:"CT-554",barcode:"001",name:"Existente",status:"DRAFT",matchedBy:["code","barcode"]}]}),acknowledgePending:vi.fn().mockResolvedValue(undefined)};
+  const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
+  try {
+    render(<CreateProductPanel provider={core} />);
+    fireEvent.click(screen.getByRole("button",{name:"+ Crear producto"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Reconocer identidad existente"}));
+    await screen.findByText("Identidad existente reconocida. El intento anterior no se declara exitoso.");
+    expect(core.acknowledgePending).toHaveBeenCalledWith(options.id,"attempt");
+    expect(core.create).not.toHaveBeenCalled();
+    expect(screen.queryByText("Producto creado correctamente")).not.toBeInTheDocument();
+  } finally { confirm.mockRestore(); }
+});

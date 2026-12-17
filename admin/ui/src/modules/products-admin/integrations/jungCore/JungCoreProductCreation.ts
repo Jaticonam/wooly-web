@@ -34,9 +34,34 @@ export interface CreateCanonicalProductInput {
   categoryId: string;
   tiers?: { minimumQuantity: number; unitPrice: number }[];
 }
+export interface CreationIdentityQuery {
+  brandId: string;
+  code: string;
+  barcode?: string;
+}
+export interface CreationIdentityMatch {
+  id: string;
+  code: string | null;
+  barcode: string | null;
+  name: string;
+  status: string;
+  matchedBy: ("code" | "barcode")[];
+}
+export interface CreationAttempt extends CreationIdentityQuery {
+  attemptId: string;
+  startedAt: string;
+}
+export interface CreationIdentityReview {
+  query: CreationIdentityQuery;
+  matches: CreationIdentityMatch[];
+  pending: CreationAttempt | null;
+}
 export interface ProductCreationProvider {
   loadOptions(): Promise<ProductCreationOptions>;
   create(input: CreateCanonicalProductInput): Promise<CreatedCanonicalProduct>;
+  checkIdentity?(query: CreationIdentityQuery): Promise<CreationIdentityReview>;
+  recoverPending?(brandId: string): Promise<CreationIdentityReview | null>;
+  acknowledgePending?(brandId: string, attemptId: string): Promise<void>;
 }
 
 export class JungCoreProductCreation implements ProductCreationProvider {

@@ -325,3 +325,10 @@
   .wooly-create-prices__volume { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 .wooly-create-product__validation { margin:0; padding:7px 10px 7px 25px; list-style:disc; color:var(--wooly-ui-danger-text); background:var(--wooly-ui-danger-bg); border-radius:var(--wooly-ui-radius-sm); font-size:12px; overflow-wrap:anywhere; }
+
+/* WPM-02C — revisión de identidad, sin crear un segundo formulario. */
+.wooly-create-product__identityReview { display:grid; gap:7px; min-width:0; padding:8px; border:1px solid var(--wooly-ui-border); border-radius:var(--wooly-ui-radius-sm); background:var(--wooly-ui-workspace); }
+.wooly-create-product__identityReview p,.wooly-create-product__match span { font-size:12px; color:var(--wooly-ui-muted); overflow-wrap:anywhere; }
+.wooly-create-product__match { display:grid; gap:4px; padding:8px; background:var(--wooly-ui-surface); border:1px solid var(--wooly-ui-border); border-radius:var(--wooly-ui-radius-sm); min-width:0; overflow-wrap:anywhere; }
+.wooly-create-product__identityReview button { min-height:var(--wooly-ui-control); white-space:normal; }
+@media(max-width:630px) { .wooly-create-product__identityReview button { min-height:44px; width:100%; } }

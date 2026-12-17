@@ -473,6 +473,13 @@ export default function ProductsAdminPage() {
           </div>
 
           <CreateProductPanel provider={jungCoreProtectedProductCreation}
+            onOpenExisting={id => {
+              if (creationBlockers.length || !catalogActionsReady || bulkPublishing || publicationReview || publishing.current) return false;
+              const existing = products.find(product => product.id === id);
+              if (!existing) return false;
+              setSelectedProduct(existing);
+              return true;
+            }}
             access={{ allowed: creationBlockers.length === 0, reason: creationBlockers.length ? `Alta restringida a CORE TEST · ${creationBlockers.join(" · ")}` : "" }} />
 
           <div className="products-admin-page__syncActions" role="group" aria-label="Consulta de productos">

@@ -5,6 +5,7 @@ import ProductCodeImageMatches from "./ProductCodeImageMatches";
 import {
   jungCoreProductCreation,
   type CreatedCanonicalProduct,
+  type CreationIdentityReview,
   type ProductCreationOptions,
   type ProductCreationProvider,
 } from "../../integrations/jungCore/JungCoreProductCreation";
@@ -20,9 +21,11 @@ import {
 export default function CreateProductPanel({
   provider = jungCoreProductCreation,
   access,
+  onOpenExisting,
 }: {
   provider?: ProductCreationProvider;
   access?: { allowed: boolean; reason: string };
+  onOpenExisting?: (id: string) => boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<ProductCreationOptions | null>(null);
@@ -40,6 +43,16 @@ export default function CreateProductPanel({
   const pending = useRef(false);
   const loadGeneration = useRef(0);
   const [uncertain, setUncertain] = useState(false);
+  const [review, setReview] = useState<CreationIdentityReview | null>(null);
+  const [recovery, setRecovery] = useState<CreationIdentityReview | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkMessage, setCheckMessage] = useState("");
+  const currentReview = review && review.query.code === code.trim() &&
+    (review.query.barcode || "") === barcode.trim() ? review : null;
+  const hasConflict = !!currentReview?.matches.length;
+  const canAcknowledge = !!recovery?.pending && recovery.matches.length === 1 &&
+    recovery.matches[0].code === recovery.pending.code &&
+    recovery.matches[0].barcode === (recovery.pending.barcode || null);
   const dirty = [code, barcode, sunatCode, name, description, categoryId, ...Object.values(prices)].some(value => value.trim() !== "");
   const allowed = access?.allowed ?? true;
   const identityErrors = validateCreationIdentity({ code, barcode, sunatCode, name, description, categoryId });
@@ -63,7 +76,12 @@ export default function CreateProductPanel({
     setOptions(null);
     try {
       const data = await provider.loadOptions();
-      if (generation === loadGeneration.current) setOptions(data);
+      const unresolved = provider.recoverPending ? await provider.recoverPending(data.id) : null;
+      if (generation === loadGeneration.current) {
+        setOptions(data);
+        setRecovery(unresolved);
+        if (unresolved?.pending) setUncertain(true);
+      }
     } catch (cause) {
       if (generation === loadGeneration.current)
         setError(
@@ -85,19 +103,102 @@ export default function CreateProductPanel({
     setPrices({});
     setCreated(null);
     setUncertain(false);
+    setReview(null);
+    setRecovery(null);
+    setCheckMessage("");
     setOpen(true);
     void loadOptions();
   }
   function close() {
     if (pending.current) return;
-    if (!created && dirty && !window.confirm(uncertain ? "El resultado del alta no está confirmado. Verifica el código en CORE antes de repetirla. ¿Cerrar el formulario?" : "Hay datos sin guardar. ¿Cerrar y descartar el alta?")) return;
+    if (!created && (dirty || uncertain) && !window.confirm(uncertain ? "El resultado del alta no está confirmado. Verifica el código en CORE antes de repetirla. ¿Cerrar el formulario?" : "Hay datos sin guardar. ¿Cerrar y descartar el alta?")) return;
     loadGeneration.current += 1;
     setOpen(false);
   }
 
+  async function checkIdentity() {
+    if (!allowed || !options || !provider.checkIdentity || !code.trim() ||
+        identityErrors.code || identityErrors.barcode || pending.current || uncertain) return;
+    pending.current = true;
+    setChecking(true);
+    setReview(null);
+    setCheckMessage("");
+    try {
+      const result = await provider.checkIdentity({brandId:options.id,code:code.trim(),barcode:barcode.trim() || undefined});
+      setReview(result);
+      if (result.pending) {
+        setUncertain(true);
+        setCheckMessage("Existe un alta pendiente. Consulta el registro de recuperación.");
+      }
+    } catch {
+      setCheckMessage("No se pudo verificar la identidad. Reintenta la consulta; CORE volverá a verificar antes del alta.");
+    } finally {
+      pending.current = false;
+      setChecking(false);
+    }
+  }
+
+  async function recover() {
+    if (!allowed || !options || !provider.recoverPending || pending.current) return;
+    pending.current = true;
+    setChecking(true);
+    setCheckMessage("");
+    try {
+      const result = await provider.recoverPending(options.id);
+      setRecovery(result);
+      if (!result?.pending) setCheckMessage("No se encontró un intento local. Verifica el código en CORE antes de iniciar otra alta.");
+      else setUncertain(true);
+    } catch {
+      setCheckMessage("No se pudo conciliar el intento. Sigue bloqueado; consulta CORE nuevamente.");
+    } finally {
+      pending.current = false;
+      setChecking(false);
+    }
+  }
+
+  async function acknowledge() {
+    if (!allowed || !options || !provider.acknowledgePending || !recovery?.pending || !canAcknowledge || pending.current) return;
+    if (!window.confirm("CORE registra esa identidad. ¿Reconocer la coincidencia y liberar el bloqueo local? Esto no confirma el POST anterior.")) return;
+    pending.current = true;
+    setChecking(true);
+    try {
+      await provider.acknowledgePending(options.id, recovery.pending.attemptId);
+      setReview(recovery);
+      setRecovery(null);
+      setUncertain(false);
+      setError("");
+      setCheckMessage("Identidad existente reconocida. El intento anterior no se declara exitoso.");
+    } catch {
+      setCheckMessage("La coincidencia no pudo confirmarse. El alta permanece bloqueada.");
+    } finally {
+      pending.current = false;
+      setChecking(false);
+    }
+  }
+
+  function openExisting(id: string) {
+    if (!allowed || pending.current || !onOpenExisting) return;
+    if (dirty && !window.confirm("¿Abrir el producto existente y descartar los datos del formulario?")) return;
+    if (!onOpenExisting(id)) {
+      setCheckMessage("El producto no está disponible en el explorador actual. Actualiza Productos o consulta CORE si está archivado.");
+      return;
+    }
+    loadGeneration.current += 1;
+    setOpen(false);
+  }
+
+  function renderMatches(result: CreationIdentityReview) {
+    return result.matches.map(match => <div key={match.id} className="wooly-create-product__match">
+      <strong>{match.name}</strong>
+      <span>Código: {match.code ?? "Sin código"} · Barras: {match.barcode ?? "Sin código de barras"} · Estado: {match.status}</span>
+      <span>Coincide por {match.matchedBy.map(field => field === "code" ? "código" : "código de barras").join(" y ")}</span>
+      {onOpenExisting && match.status !== "ARCHIVED" && <button type="button" className="wooly-button--neutral" disabled={!allowed || checking || submitting} onClick={() => openExisting(match.id)}>Abrir producto existente</button>}
+    </div>);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current || !options || uncertain || !allowed) return;
+    if (pending.current || !options || uncertain || !allowed || hasConflict) return;
     if (
       !validIdentity
     ) {
@@ -143,6 +244,8 @@ export default function CreateProductPanel({
         setUncertain(true);
       }
       setError(detail);
+      // Un intento persistente se consulta explícitamente, nunca se reenvía.
+      if (detail.includes("alta pendiente") || detail.includes("Revisa altas pendientes")) setUncertain(true);
     } finally {
       pending.current = false;
       setSubmitting(false);
@@ -186,7 +289,7 @@ export default function CreateProductPanel({
             <form
               className="create-product-panel wooly-create-product"
               onSubmit={(event) => void submit(event)}
-              aria-busy={loading || submitting}
+              aria-busy={loading || submitting || checking}
             >
               <div className="create-product-panel__intro">
                 <div>
@@ -203,7 +306,16 @@ export default function CreateProductPanel({
                 </p>
               )}
               {error && <p role="alert" className="create-product-panel__error">{error}</p>}
-              {uncertain && <p className="wooly-create-product__warning" role="status"><Lock size={15} aria-hidden="true" /> Resultado no confirmado. Verifica la existencia del código en CORE antes de repetir el alta.</p>}
+              {uncertain && <section className="wooly-create-product__identityReview" aria-label="Recuperación de alta">
+                <p className="wooly-create-product__warning" role="status"><Lock size={15} aria-hidden="true" /> Resultado no confirmado. Verifica la existencia del código en CORE antes de repetir el alta.</p>
+                {recovery?.pending && <>
+                  <p>Intento pendiente: {recovery.pending.code} · {recovery.pending.barcode || "Sin código de barras"}</p>
+                  {recovery.matches.length ? renderMatches(recovery) : <p>No se encontró coincidencia en WOOLY TEST. No se confirma que el POST haya fallado; solicita revisión en CORE.</p>}
+                  {canAcknowledge && <button type="button" className="wooly-button--neutral" disabled={!allowed || checking} onClick={() => void acknowledge()}>Reconocer identidad existente</button>}
+                </>}
+                {provider.recoverPending && <button type="button" className="wooly-button--neutral" disabled={!allowed || checking || !options} onClick={() => void recover()}>Consultar alta pendiente</button>}
+              </section>}
+              {checkMessage && <p role="status" className="wooly-create-product__warning">{checkMessage}</p>}
               {!loading && !options && (
                 <button type="button" onClick={() => void loadOptions()}>
                   Reintentar carga
@@ -212,7 +324,7 @@ export default function CreateProductPanel({
 
               <fieldset
                 className="create-product-panel__section"
-                disabled={!allowed || loading || submitting || uncertain || !options}
+                disabled={!allowed || loading || submitting || checking || uncertain || !options}
               >
                 <legend><Package size={15} aria-hidden="true" /> 1. Identificación del producto</legend>
                 <div className="create-product-panel__grid">
@@ -255,11 +367,18 @@ export default function CreateProductPanel({
                     CORE no tiene categorías activas disponibles para esta marca.
                   </p>
                 )}
+                {provider.checkIdentity && <div className="wooly-create-product__identityReview">
+                  <button type="button" className="wooly-button--neutral" disabled={!code.trim() || !!identityErrors.code || !!identityErrors.barcode || checking} onClick={() => void checkIdentity()}>{checking ? "Consultando CORE…" : "Verificar código y barras"}</button>
+                  {currentReview && !uncertain && (hasConflict ? <>
+                    <p className="wooly-create-product__warning">Identidad existente en WOOLY TEST. El alta está bloqueada.</p>
+                    {renderMatches(currentReview)}
+                  </> : <p>Sin coincidencias en WOOLY TEST. CORE confirmará la unicidad global al crear.</p>)}
+                </div>}
               </fieldset>
 
               <fieldset
                 className="create-product-panel__section"
-                disabled={!allowed || loading || submitting || uncertain || !options || options.priceLists.length !== 1}
+                disabled={!allowed || loading || submitting || checking || uncertain || !options || options.priceLists.length !== 1}
               >
                 <legend><Tag size={15} aria-hidden="true" /> 2. Precios comerciales</legend>
                 {options?.priceLists.length === 1 ? (
@@ -297,13 +416,13 @@ export default function CreateProductPanel({
                 <span className="create-product-panel__actionsNote">
                   {uncertain ? "Verificación requerida · CORE" : dirty ? "Datos sin guardar · Alta como borrador" : "Alta como borrador · CORE"}
                 </span>
-                <button type="button" className="wooly-button--neutral" disabled={submitting} onClick={close}>
+                <button type="button" className="wooly-button--neutral" disabled={submitting || checking} onClick={close}>
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   className="wooly-button--primary"
-                  disabled={!allowed || loading || submitting || uncertain || !options?.categories.length || !validIdentity}
+                  disabled={!allowed || loading || submitting || checking || uncertain || !options?.categories.length || !validIdentity || hasConflict}
                 >
                   {submitting ? "Creando producto..." : "Crear producto"}
                 </button>

@@ -257,15 +257,6 @@ function ProductDetailDrawerContent({
                 <h3>Descripción comercial</h3>
                 <p>{product.description?.trim() || "Sin descripción comercial."}</p>
               </section>
-              <div className="product-detail-drawer__operations">
-                <strong>Operaciones</strong>
-                {canPublish ? (
-                  <button type="button" disabled={publishing || pendingWrite || dirtyCount > 0} className="wooly-button--primary"
-                    onClick={requestPublicationReview}>
-                    <Send size={15} aria-hidden="true" />{publishing ? "Preparando publicación…" : "Publicar producto"}
-                  </button>
-                ) : <span>{presentation.policy.status === "publicado" ? "Producto publicado" : "Sin acciones disponibles"}</span>}
-              </div>
             </div>
           </section>
 

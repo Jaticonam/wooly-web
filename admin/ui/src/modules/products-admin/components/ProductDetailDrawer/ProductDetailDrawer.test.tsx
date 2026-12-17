@@ -162,7 +162,7 @@ describe("ProductDetailDrawer", () => {
     expect(within(screen.getByRole("region", { name: "Precios comerciales del resumen" })).getByText("S/ 4.10")).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "Precios" }));
     expect(within(screen.getByRole("tabpanel", { name: "Precios" })).getByText("S/ 4.10")).toBeVisible();
-    expect(screen.getByText("Operaciones")).toBeInTheDocument();
+    expect(screen.queryByText("Operaciones")).not.toBeInTheDocument();
   });
 
   it("presenta oferta por separado, sin reemplazar ni tachar precios de la BD", () => {
@@ -257,11 +257,20 @@ describe("ProductDetailDrawer", () => {
     expect(onPublish).not.toHaveBeenCalled();
   });
 
-  it("ejecuta el flujo existente de publicación al recibir su callback", () => {
+  it("concentra la acción de publicación exclusivamente en su pestaña", () => {
     const onPublish = vi.fn();
     render(<ProductDetailDrawer product={{ ...product, status: "borrador" }} campaigns={campaigns} open onOpenChange={vi.fn()} onPublish={onPublish} />);
-    fireEvent.click(screen.getByRole("button", { name: "Publicar producto" }));
-    expect(onPublish).toHaveBeenCalledWith(expect.objectContaining({ id: product.id }));
+    expect(screen.queryByText("Operaciones")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Publicar producto", hidden: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revisar publicación" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Publicación" }));
+    const panel = screen.getByRole("tabpanel", { name: "Publicación" });
+    const actions = screen.getAllByRole("button", { name: "Revisar publicación" });
+    expect(actions).toHaveLength(1);
+    expect(panel).toContainElement(actions[0]);
+    expect(onPublish).not.toHaveBeenCalled();
+    fireEvent.click(actions[0]);
+    expect(onPublish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: product.id }));
   });
 
   it("protege cambios pendientes al cerrar y bloquea revisión de publicación", () => {
@@ -271,7 +280,11 @@ describe("ProductDetailDrawer", () => {
     try {
       render(<ProductDetailDrawer product={{ ...product, status: "borrador" }} campaigns={campaigns} open onOpenChange={onOpenChange} onPublish={onPublish} sectionEditors={{ general: <Draft /> }} />);
       expect(screen.getByText("1 sección(es) con cambios sin guardar")).toBeVisible();
-      expect(screen.getByRole("button", { name: "Publicar producto" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("tab", { name: "Publicación" }));
+      const review = screen.getByRole("button", { name: "Revisar publicación" });
+      expect(review).toBeDisabled();
+      fireEvent.click(review);
+      expect(onPublish).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Cerrar", exact: true }));
       expect(confirm).toHaveBeenCalledOnce();
       expect(onOpenChange).not.toHaveBeenCalled();

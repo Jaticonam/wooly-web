@@ -58,7 +58,7 @@ export default function ProductPublicationDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
-      <DialogContent className="max-h-[90vh] max-w-[520px] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl">
+      <DialogContent className="wooly-product-dialog max-h-[90vh] max-w-[520px] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl">
         <DialogHeader className="border-b border-slate-100 bg-slate-50 px-6 py-5 text-left">
           <DialogTitle className="text-lg font-semibold text-slate-900">Revisar publicación</DialogTitle>
           <DialogDescription className="mt-1 break-words text-sm text-slate-600">{productName}</DialogDescription>
@@ -124,17 +124,17 @@ export default function ProductPublicationDialog({
               type="button"
               disabled={submitting}
               onClick={onCorrect}
-              className="rounded-lg border px-4 py-2 text-sm font-semibold"
+              className="wooly-button--secondary rounded-lg px-4 py-2 text-sm font-semibold"
             >
               Corregir producto
             </button>
           )}
-          <button type="button" disabled={submitting} onClick={onClose} className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 disabled:opacity-50">
+          <button type="button" disabled={submitting} onClick={onClose} className="wooly-button--neutral rounded-lg px-4 py-2.5 text-sm font-medium">
             Cancelar
           </button>
           <button
             type="button"
-            className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="wooly-button--primary rounded-lg px-4 py-2.5 text-sm font-semibold"
             disabled={!canConfirm}
             onClick={() => onConfirm({ useDefaultImage, publishWithoutStock })}
           >

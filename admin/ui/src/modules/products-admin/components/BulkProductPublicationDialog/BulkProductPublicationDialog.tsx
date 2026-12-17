@@ -257,7 +257,7 @@ export default function BulkProductPublicationDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[90vh] w-[calc(100vw-24px)] max-w-[760px] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 p-0 shadow-2xl"
+        className="wooly-product-dialog flex max-h-[90vh] w-[calc(100vw-24px)] max-w-[760px] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 p-0 shadow-2xl"
         style={{
           backgroundColor: "#ffffff",
           color: "#0f172a",
@@ -547,7 +547,7 @@ export default function BulkProductPublicationDialog({
         <DialogFooter className="shrink-0 border-t border-slate-200 bg-slate-50 px-5 py-4">
           <button
             type="button"
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"
+            className="wooly-button--neutral rounded-lg px-4 py-2 text-sm font-medium"
             disabled={publishing}
             onClick={onClose}
           >
@@ -557,7 +557,7 @@ export default function BulkProductPublicationDialog({
           {!finished ? (
             <button
               type="button"
-              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+              className="wooly-button--primary rounded-lg px-4 py-2 text-sm font-semibold"
               disabled={!catalogAvailable || loading || publishing || eligibleCount === 0}
               onClick={() => void publish()}
             >

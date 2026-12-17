@@ -2,7 +2,9 @@
  * Referencia: JDM Frontend UI V1.3. Alcance limitado al shell administrativo.
  * Los tokens de composición se adoptan progresivamente en los lotes siguientes.
  */
-.wooly-admin-shell {
+.wooly-admin-shell,
+.wooly-product-dialog,
+.product-detail-drawer {
   /* Identidad, navegación y superficies */
   --wooly-ui-brand: #087f9c;
   --wooly-ui-brand-strong: #07667d;
@@ -10,6 +12,20 @@
   --wooly-ui-brand-faint: #f3fbfc;
   --wooly-ui-action: #2563eb;
   --wooly-ui-action-strong: #1d4ed8;
+  /* WPM-01G: la identidad WOOLY gobierna acciones y selección;
+   * azul JDM se conserva como complemento informativo y foco.
+   */
+  --wooly-ui-button-primary: var(--wooly-ui-brand);
+  --wooly-ui-button-primary-hover: var(--wooly-ui-brand-strong);
+  --wooly-ui-button-primary-text: #ffffff;
+  --wooly-ui-button-secondary: var(--wooly-ui-brand-soft);
+  --wooly-ui-button-secondary-hover: var(--wooly-ui-brand-faint);
+  --wooly-ui-button-secondary-text: var(--wooly-ui-brand-strong);
+  --wooly-ui-button-secondary-border: var(--wooly-ui-brand);
+  --wooly-ui-button-tool: var(--wooly-ui-action);
+  --wooly-ui-button-tool-hover: var(--wooly-ui-action-strong);
+  --wooly-ui-button-disabled: var(--wooly-ui-neutral-bg);
+  --wooly-ui-button-disabled-text: var(--wooly-ui-neutral-text);
   --wooly-ui-sidebar: #172638;
   --wooly-ui-sidebar-text: #e2e8f0;
   --wooly-ui-sidebar-muted: #aebed0;
@@ -70,4 +86,40 @@
   --wooly-admin-border: var(--wooly-ui-border);
   --wooly-admin-surface: var(--wooly-ui-surface);
   --wooly-admin-workspace: var(--wooly-ui-workspace);
+}
+
+/* Variantes de adopción explícita: no recolorear botones de otros módulos. */
+button.wooly-button--primary {
+  background: var(--wooly-ui-button-primary);
+  color: var(--wooly-ui-button-primary-text);
+  border: 1px solid var(--wooly-ui-button-primary-hover);
+}
+button.wooly-button--primary:hover:not(:disabled) {
+  background: var(--wooly-ui-button-primary-hover);
+}
+button.wooly-button--secondary {
+  background: var(--wooly-ui-button-secondary);
+  color: var(--wooly-ui-button-secondary-text);
+  border: 1px solid var(--wooly-ui-button-secondary-border);
+}
+button.wooly-button--secondary:hover:not(:disabled) {
+  background: var(--wooly-ui-button-secondary-hover);
+}
+button.wooly-button--neutral {
+  background: var(--wooly-ui-surface);
+  color: var(--wooly-ui-muted);
+  border: 1px solid var(--wooly-ui-border);
+}
+button.wooly-button--neutral:hover:not(:disabled) {
+  background: var(--wooly-ui-workspace);
+  border-color: var(--wooly-ui-muted);
+}
+button:is(.wooly-button--primary,.wooly-button--secondary,.wooly-button--neutral):focus-visible {
+  outline: 2px solid var(--wooly-ui-focus); outline-offset: 2px;
+}
+button:is(.wooly-button--primary,.wooly-button--secondary,.wooly-button--neutral):disabled {
+  background: var(--wooly-ui-button-disabled);
+  color: var(--wooly-ui-button-disabled-text);
+  border-color: var(--wooly-ui-border);
+  cursor: not-allowed; opacity: 1;
 }

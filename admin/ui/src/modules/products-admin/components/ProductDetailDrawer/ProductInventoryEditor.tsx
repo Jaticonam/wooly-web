@@ -6,6 +6,7 @@ import {
   type FormEvent,
 } from "react";
 import { z } from "zod";
+import { useProfileEditor } from "./ProfileEditorCoordinator";
 import { Warehouse, Lock, Save, RotateCcw, RefreshCw } from "lucide-react";
 
 import {
@@ -197,7 +198,8 @@ export default function ProductInventoryEditor({
   );
   const policyValid = !(policyDirty && requestedTracked === null) &&
     !(requestedTracked === false && requestedOverride !== null);
-  const canSave = dirty && stockValid && policyValid && !busy && !needsReload;
+  const coordination = useProfileEditor(dirty);
+  const canSave = dirty && stockValid && policyValid && !busy && !needsReload && !coordination.locked;
   const projectedAvailable = stockDirty && stockValid
     ? Math.max(0, proposedStock - (balance?.reserved ?? 0)) : null;
 
@@ -301,6 +303,7 @@ export default function ProductInventoryEditor({
       return;
     }
 
+    if (!coordination.acquire()) return;
     pending.current = true;
     setBusy(true);
 
@@ -427,6 +430,7 @@ export default function ProductInventoryEditor({
         setError(detail);
       }
     } finally {
+      coordination.release();
       pending.current = false;
       setBusy(false);
     }

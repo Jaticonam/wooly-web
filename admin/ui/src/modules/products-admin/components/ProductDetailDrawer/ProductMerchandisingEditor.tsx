@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { useProfileEditor } from "./ProfileEditorCoordinator";
 import { Save, RotateCcw, Tag } from "lucide-react";
 import {
   loadAdminProductDetail,
@@ -80,7 +81,8 @@ export default function ProductMerchandisingEditor({
     priorityNumber >= 0 && priorityNumber <= 2147483647;
   const next: Merchandising = { priority: priorityNumber, manualBadgeCodes: [...new Set(codes)].sort() };
   const dirty = baseline !== undefined && (baseline === null || !same(baseline, next));
-  const canSave = dirty && priorityValid && !busy;
+  const coordination = useProfileEditor(baseline !== undefined && (baseline === null ? priority !== "0" || codes.length > 0 : dirty || !priorityValid));
+  const canSave = dirty && priorityValid && !busy && !coordination.locked;
 
   async function read() {
     return decode(
@@ -158,6 +160,7 @@ export default function ProductMerchandisingEditor({
       return;
     }
 
+    if (!coordination.acquire()) return;
     submitting.current = true;
     setBusy(true);
 
@@ -200,6 +203,7 @@ export default function ProductMerchandisingEditor({
           : "No se pudo guardar.",
       );
     } finally {
+      coordination.release();
       submitting.current = false;
       setBusy(false);
     }

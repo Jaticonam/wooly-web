@@ -10,6 +10,7 @@ import { resolveProductAdminOperationalState } from "@/modules/products-admin/do
 
 import { PRODUCT_EDIT_BLOCK_LABELS, type ProductEditAccess } from "../../domain/ProductEditAccess";
 import { resolveProductProfileMedia } from "../../domain/ProductProfileMedia";
+import { ProfileEditorProvider, useProfileCoordinator } from "./ProfileEditorCoordinator";
 import "./ProductDetailDrawer.css";
 
 const TABS = [
@@ -45,10 +46,17 @@ const formatMoney = (value: number) => new Intl.NumberFormat("es-PE", {
 const isValidPrice = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0;
 
-export default function ProductDetailDrawer({
+export default function ProductDetailDrawer(props: ProductDetailDrawerProps) {
+  return <ProfileEditorProvider key={`${props.product?.id ?? "none"}:${props.open}`}><ProductDetailDrawerContent {...props} /></ProfileEditorProvider>;
+}
+
+function ProductDetailDrawerContent({
   product, campaigns, open, onOpenChange, onPublish, publishing = false, commercialEditor, sectionEditors, editAccess,
 }: ProductDetailDrawerProps) {
   const prefix = useId();
+  const coordination = useProfileCoordinator();
+  const pendingWrite = coordination?.active != null;
+  const dirtyCount = coordination?.dirtyCount ?? 0;
   const [tab, setTab] = useState<ProfileTab>("general");
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(() => new Set());
@@ -84,8 +92,15 @@ export default function ProductDetailDrawer({
   });
   const alreadyPublished = ["publicado", "published"].includes(String(product.status ?? "").trim().toLowerCase());
   const canPublish = Boolean(onPublish) && !alreadyPublished;
+  const requestClose = (next: boolean) => {
+    if (!next) {
+      if (coordination?.hasPending()) return;
+      if (coordination?.hasChanges() && !window.confirm("Hay cambios sin guardar. ¿Cerrar el perfil y descartarlos?")) return;
+    }
+    onOpenChange(next);
+  };
   const requestPublicationReview = () => {
-    if (!canPublish || publishing) return;
+    if (!canPublish || publishing || coordination?.hasPending() || coordination?.hasChanges()) return;
     onOpenChange(false);
     onPublish?.(product);
   };
@@ -96,6 +111,10 @@ export default function ProductDetailDrawer({
     .map(([quantity, field]) => ({ quantity, price: product[field] }))
     .filter((tier): tier is { quantity: typeof PRICE_TIERS[number][0]; price: number } => isValidPrice(tier.price));
 
+  const unitTier = priceTiers.find(tier => tier.quantity === 1);
+  const volumeTiers = priceTiers.filter(tier => tier.quantity !== 1);
+  const discount = presentation.offerPriceLabel && unitTier && isValidPrice(product.price_offer)
+    ? ((unitTier.price - product.price_offer) / unitTier.price * 100).toFixed(1) : null;
   const markFailed = (key: string) => setFailedImages(current => new Set([...current, key]));
   const moveImage = (offset: number) => {
     if (images.length > 0) setActiveImageIndex((selectedIndex + offset + images.length) % images.length);
@@ -133,7 +152,7 @@ export default function ProductDetailDrawer({
   });
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={requestClose}>
       <SheetContent side="right" className="product-detail-drawer !w-[min(100vw,760px)] !max-w-[760px]">
         <SheetHeader className="product-detail-drawer__header">
           <div className="product-detail-drawer__topline">
@@ -209,19 +228,25 @@ export default function ProductDetailDrawer({
               <section className="product-detail-drawer__quickPrices" aria-label="Precios comerciales del resumen">
                 <h3>Precios comerciales</h3>
                 {priceTiers.length > 0 || presentation.offerPriceLabel ? (
-                  <div className="product-detail-drawer__quickPriceGrid">
-                    {priceTiers.map(tier => (
-                      <div key={tier.quantity} className={`product-detail-drawer__quickPrice${tier.quantity === 1 ? " is-unit" : ""}`}>
-                        <span>{tier.quantity === 1 ? "1 unidad" : `${tier.quantity} unidades`}</span>
-                        <strong>{formatMoney(tier.price)}</strong>
+                  <>
+                    {unitTier && <div className="product-detail-drawer__featuredPrices">
+                      <div className="product-detail-drawer__quickPrice is-unit">
+                        <span>1 unidad</span><strong>{formatMoney(unitTier.price)}</strong>
                       </div>
-                    ))}
-                    {presentation.offerPriceLabel && (
-                      <div className="product-detail-drawer__quickPrice is-offer">
-                        <span>Precio oferta</span><strong>{presentation.offerPriceLabel}</strong>
+                      {presentation.offerPriceLabel && <div className="product-detail-drawer__quickPrice is-offer">
+                        <span><Tag size={12} aria-hidden="true" /> Precio oferta</span><strong>{presentation.offerPriceLabel}</strong>
+                        {discount !== null && <small>Descuento del {discount}%</small>}
+                      </div>}
+                    </div>}
+                    {volumeTiers.length > 0 && <>
+                      <span className="product-detail-drawer__volumeLabel">Precios por volumen</span>
+                      <div className="product-detail-drawer__quickPriceGrid">
+                        {volumeTiers.map(tier => <div key={tier.quantity} className="product-detail-drawer__quickPrice">
+                          <span>{tier.quantity} unidades</span><strong>{formatMoney(tier.price)}</strong>
+                        </div>)}
                       </div>
-                    )}
-                  </div>
+                    </>}
+                  </>
                 ) : <p>Sin precios registrados.</p>}
                 {!isValidPrice(product.price_1) && priceTiers.length > 0 && <p>Precio unitario no disponible.</p>}
               </section>
@@ -236,7 +261,7 @@ export default function ProductDetailDrawer({
               <div className="product-detail-drawer__operations">
                 <strong>Operaciones</strong>
                 {canPublish ? (
-                  <button type="button" disabled={publishing} className="wooly-button--primary"
+                  <button type="button" disabled={publishing || pendingWrite || dirtyCount > 0} className="wooly-button--primary"
                     onClick={requestPublicationReview}>
                     <Send size={15} aria-hidden="true" />{publishing ? "Preparando publicación…" : "Publicar producto"}
                   </button>
@@ -276,10 +301,21 @@ export default function ProductDetailDrawer({
           <div {...panelProps("prices")}>
             <section className="product-detail-drawer__section product-detail-drawer__prices">
               <h3>Listado de precios</h3>
-              {priceTiers.length > 0 ? <div className="product-detail-drawer__priceList">
-                {priceTiers.map(tier => <div key={tier.quantity} className="product-detail-drawer__priceRow"><span>Desde {tier.quantity} un.</span><strong>{formatMoney(tier.price)}</strong></div>)}
-              </div> : <p>Este producto no tiene precios registrados.</p>}
-              {presentation.offerPriceLabel && <p>Oferta registrada en catálogo: {presentation.offerPriceLabel}</p>}
+              {unitTier && <div className="product-detail-drawer__featuredPrices">
+                <div className="product-detail-drawer__priceRow is-unit"><span>Desde 1 un.</span><strong>{formatMoney(unitTier.price)}</strong></div>
+                {presentation.offerPriceLabel && <div className="product-detail-drawer__priceOffer">
+                  <span><Tag size={12} aria-hidden="true" /> Oferta registrada en catálogo</span><strong>{presentation.offerPriceLabel}</strong>
+                  {discount !== null && <small>Descuento del {discount}%</small>}
+                </div>}
+              </div>}
+              {volumeTiers.length > 0 && <>
+                <span className="product-detail-drawer__volumeLabel">Precios por volumen</span>
+                <div className="product-detail-drawer__priceList">
+                  {volumeTiers.map(tier => <div key={tier.quantity} className="product-detail-drawer__priceRow"><span>Desde {tier.quantity} un.</span><strong>{formatMoney(tier.price)}</strong></div>)}
+                </div>
+              </>}
+              {priceTiers.length === 0 && <p>Este producto no tiene precios registrados.</p>}
+              {!unitTier && volumeTiers.length > 0 && <p>Precio unitario no disponible.</p>}
             </section>
             {editBlocked ? blockedAction("Editar precios") : sectionEditors?.prices}
           </div>
@@ -403,7 +439,7 @@ export default function ProductDetailDrawer({
                     <p>Consulta los requisitos, bloqueos y advertencias vigentes en CORE antes de confirmar la publicación.</p>
                     <ol><li>Consultar requisitos en CORE.</li><li>Revisar advertencias y confirmaciones obligatorias.</li><li>Confirmar la publicación, si CORE la permite.</li></ol>
                     <div className="product-profile-publication__actions">
-                      <button type="button" className="wooly-button--primary" disabled={!canPublish || publishing} onClick={requestPublicationReview}>
+                      <button type="button" className="wooly-button--primary" disabled={!canPublish || publishing || pendingWrite || dirtyCount > 0} onClick={requestPublicationReview}>
                         {publishing ? "Revisión en curso…" : <><Send size={15} aria-hidden="true" /> Revisar publicación</>}
                       </button>
                       {!canPublish && <span><Lock size={13} aria-hidden="true" /> Revisión no disponible en esta sesión o estado operativo.</span>}
@@ -416,7 +452,8 @@ export default function ProductDetailDrawer({
         </div>
 
         <footer className="product-detail-drawer__footer">
-          <button type="button" className="wooly-button--neutral" onClick={() => onOpenChange(false)}>Cerrar</button>
+          <span className="product-detail-drawer__footerState" aria-live="polite">{pendingWrite ? "Guardado en curso · espera la respuesta de CORE" : dirtyCount > 0 ? `${dirtyCount} sección(es) con cambios sin guardar` : ""}</span>
+          <button type="button" className="wooly-button--neutral" disabled={pendingWrite} onClick={() => requestClose(false)}>Cerrar</button>
         </footer>
         <Dialog.Root open={open && viewerOpen && !!activeItem} onOpenChange={setViewerOpen}>
           <Dialog.Portal>

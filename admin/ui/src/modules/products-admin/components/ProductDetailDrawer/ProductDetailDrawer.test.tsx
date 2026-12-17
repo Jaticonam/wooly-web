@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import ProductDetailDrawer from "./ProductDetailDrawer";
+import { useProfileEditor } from "./ProfileEditorCoordinator";
 import type { Campaign, Product, ProductMediaAsset } from "@wooly/contracts/types/product";
 
 const product: Product = {
@@ -166,7 +167,7 @@ describe("ProductDetailDrawer", () => {
 
   it("presenta oferta por separado, sin reemplazar ni tachar precios de la BD", () => {
     renderDrawer({ ...product, price_offer: 4.5 });
-    expect(screen.getByText("Precio oferta")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Precios comerciales del resumen" })).getByText("Precio oferta")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Precios comerciales del resumen" })).getByText("S/ 4.50")).toBeVisible();
     const rows = [...document.querySelectorAll(".product-detail-drawer__priceRow")];
     expect(rows).toHaveLength(4);
@@ -182,12 +183,14 @@ describe("ProductDetailDrawer", () => {
     const summary = screen.getByRole("region", { name: "Precios comerciales del resumen" });
     const cards = [...summary.querySelectorAll(".product-detail-drawer__quickPrice")];
     expect(cards).toHaveLength(6);
-    expect(cards.map(card => card.textContent?.replace(/\s/g, " "))).toEqual([
-      "1 unidadS/ 5.50", "3 unidadesS/ 5.00", "12 unidadesS/ 4.70",
-      "50 unidadesS/ 4.40", "100 unidadesS/ 4.10", "Precio ofertaS/ 4.50",
+    expect(cards.map(card => card.textContent?.replace(/\s/g, " ").trim())).toEqual([
+      "1 unidadS/ 5.50", "Precio ofertaS/ 4.50Descuento del 18.2%", "3 unidadesS/ 5.00",
+      "12 unidadesS/ 4.70", "50 unidadesS/ 4.40", "100 unidadesS/ 4.10",
     ]);
     expect(cards[0]).toHaveClass("is-unit");
-    expect(cards[5]).toHaveClass("is-offer");
+    expect(cards[1]).toHaveClass("is-offer");
+    expect(cards[0].parentElement).toBe(cards[1].parentElement);
+    expect(cards[2].parentElement).not.toBe(cards[0].parentElement);
     expect(screen.getByText(product.description)).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "Precios" }));
     expect(summary).toBeVisible();
@@ -259,6 +262,24 @@ describe("ProductDetailDrawer", () => {
     render(<ProductDetailDrawer product={{ ...product, status: "borrador" }} campaigns={campaigns} open onOpenChange={vi.fn()} onPublish={onPublish} />);
     fireEvent.click(screen.getByRole("button", { name: "Publicar producto" }));
     expect(onPublish).toHaveBeenCalledWith(expect.objectContaining({ id: product.id }));
+  });
+
+  it("protege cambios pendientes al cerrar y bloquea revisión de publicación", () => {
+    function Draft() { useProfileEditor(true); return <p>Formulario con cambios</p>; }
+    const onOpenChange = vi.fn(), onPublish = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      render(<ProductDetailDrawer product={{ ...product, status: "borrador" }} campaigns={campaigns} open onOpenChange={onOpenChange} onPublish={onPublish} sectionEditors={{ general: <Draft /> }} />);
+      expect(screen.getByText("1 sección(es) con cambios sin guardar")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Publicar producto" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Cerrar", exact: true }));
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(onOpenChange).not.toHaveBeenCalled();
+      confirm.mockReturnValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(onPublish).not.toHaveBeenCalled();
+    } finally { confirm.mockRestore(); }
   });
 
   it("solicita el cierre desde el botón de Sheet", () => {

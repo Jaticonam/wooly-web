@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Pencil, Save, X, Lock, Tag } from "lucide-react";
 import { z } from "zod";
+import { useProfileEditor } from "./ProfileEditorCoordinator";
 
 import { quantities } from "../CreateProductPanel/ProductCommercialFields";
 
@@ -99,7 +100,8 @@ export default function ProductTierPriceEditor({
   const basePrice = parsePrice(prices[1]);
   const offerConflict = snapshot?.offer?.status === "ACTIVE" &&
     basePrice !== null && snapshot.offer.unitPrice >= basePrice;
-  const canSave = dirty && allValid && !offerConflict && !busy;
+  const coordination = useProfileEditor(dirty);
+  const canSave = dirty && allValid && !offerConflict && !busy && !coordination.locked;
 
   async function start() {
     if (pending.current) return;
@@ -137,6 +139,7 @@ export default function ProductTierPriceEditor({
 
     if (!snapshot || pending.current) return;
 
+    if (!coordination.acquire()) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -234,10 +237,48 @@ export default function ProductTierPriceEditor({
         setError(detail);
       }
     } finally {
+      coordination.release();
       pending.current = false;
       setBusy(false);
     }
   }
+
+  const renderTier = (quantity: number) => {
+    if (!snapshot) return null;
+    const tier = snapshot.tiers.find(item => item.minimumQuantity === quantity);
+    const parsed = parsePrice(prices[quantity]);
+    const invalid = !!tier && (parsed === null || (quantity === 1 && offerConflict));
+    const changed = !!tier && parsed !== tier.unitPrice;
+    const id = `${fieldId}-tier-${quantity}`;
+    return (
+      <div key={quantity} className={`product-tier-editor__tier${quantity === 1 ? " is-unit" : ""}${!tier ? " is-unavailable" : ""}`}>
+        <label htmlFor={id}>{quantity === 1 ? "1 unidad" : `${quantity} unidades`}</label>
+        <div className="product-tier-editor__input">
+          <span aria-hidden="true">S/</span>
+          <input id={id} type="number" inputMode="decimal"
+            min="0.01" max={MAX_PRICE} step="0.01"
+            disabled={!tier || busy}
+            value={prices[quantity] ?? ""}
+            aria-invalid={invalid}
+            aria-describedby={`${id}-help`}
+            onChange={event => {
+              if (tier) setPrices(current => ({ ...current, [quantity]: event.target.value }));
+            }} />
+        </div>
+        <p id={`${id}-help`} className={invalid ? "is-invalid" : undefined}>
+          {!tier ? "Sin registrar · bloqueado" : parsed === null
+            ? "Importe positivo, máximo 2 decimales."
+            : quantity === 1 && offerConflict ? "Debe superar la oferta activa."
+            : changed ? `Anterior: ${formatPrice(tier.unitPrice)}` : "Importe registrado"}
+        </p>
+      </div>
+    );
+
+  };
+  const registeredBase = snapshot?.tiers.find(tier => tier.minimumQuantity === 1)?.unitPrice;
+  const activeOffer = !!snapshot?.offer && snapshot.offer.status === "ACTIVE" &&
+    Number.isFinite(snapshot.offer.unitPrice) && snapshot.offer.unitPrice > 0 &&
+    registeredBase !== undefined && snapshot.offer.unitPrice < registeredBase;
 
   return (
     <section
@@ -283,38 +324,9 @@ export default function ProductTierPriceEditor({
               <span>{snapshot.priceList.currency} · {snapshot.tiers.length}/5 escalas registradas</span>
             </div>
 
-            <div className="product-tier-editor__grid">
-              {quantities.map(quantity => {
-                const tier = snapshot.tiers.find(item => item.minimumQuantity === quantity);
-                const parsed = parsePrice(prices[quantity]);
-                const invalid = !!tier && (parsed === null || (quantity === 1 && offerConflict));
-                const changed = !!tier && parsed !== tier.unitPrice;
-                const id = `${fieldId}-tier-${quantity}`;
-                return (
-                  <div key={quantity} className={`product-tier-editor__tier${quantity === 1 ? " is-unit" : ""}${!tier ? " is-unavailable" : ""}`}>
-                    <label htmlFor={id}>{quantity === 1 ? "1 unidad" : `${quantity} unidades`}</label>
-                    <div className="product-tier-editor__input">
-                      <span aria-hidden="true">S/</span>
-                      <input id={id} type="number" inputMode="decimal"
-                        min="0.01" max={MAX_PRICE} step="0.01"
-                        disabled={!tier || busy}
-                        value={prices[quantity] ?? ""}
-                        aria-invalid={invalid}
-                        aria-describedby={`${id}-help`}
-                        onChange={event => {
-                          if (tier) setPrices(current => ({ ...current, [quantity]: event.target.value }));
-                        }} />
-                    </div>
-                    <p id={`${id}-help`} className={invalid ? "is-invalid" : undefined}>
-                      {!tier ? "Sin registrar · bloqueado" : parsed === null
-                        ? "Importe positivo, máximo 2 decimales."
-                        : quantity === 1 && offerConflict ? "Debe superar la oferta activa."
-                        : changed ? `Anterior: ${formatPrice(tier.unitPrice)}` : "Importe registrado"}
-                    </p>
-                  </div>
-                );
-              })}
-              <div className="product-tier-editor__offer">
+            <div className="product-tier-editor__grid is-priority">
+              {renderTier(1)}
+              {activeOffer && <div className="product-tier-editor__offer">
                 <div className="product-tier-editor__offerTitle">
                   <Tag size={15} aria-hidden="true" /><strong>Oferta</strong>
                   <Lock size={13} aria-hidden="true" />
@@ -323,10 +335,17 @@ export default function ProductTierPriceEditor({
                   <>
                     <strong className="product-tier-editor__offerValue">{formatPrice(snapshot.offer.unitPrice)}</strong>
                     <p>Estado CORE: {snapshot.offer.status === "ACTIVE" ? "Activa" : snapshot.offer.status}</p>
+                    {snapshot.offer.status === "ACTIVE" && basePrice !== null && snapshot.offer.unitPrice > 0 && snapshot.offer.unitPrice < basePrice && <p>Descuento del {((basePrice - snapshot.offer.unitPrice) / basePrice * 100).toFixed(1)}%{basePrice !== snapshot.tiers.find(tier => tier.minimumQuantity === 1)?.unitPrice ? " · estimado" : ""}</p>}
                   </>
                 ) : <p>Sin oferta registrada.</p>}
                 <p>Solo lectura</p>
-              </div>
+              </div>}
+            </div>
+            {!activeOffer && <p className="product-tier-editor__offerNote">{snapshot.offer ? `Oferta registrada: ${formatPrice(snapshot.offer.unitPrice)} · Estado CORE: ${snapshot.offer.status}` : "Sin oferta registrada."} · Solo lectura</p>}
+
+            <span className="product-detail-drawer__volumeLabel">Precios por volumen</span>
+            <div className="product-tier-editor__grid is-volume">
+              {quantities.filter(quantity => quantity !== 1).map(renderTier)}
             </div>
 
             <p className="create-product-panel__sectionHelp">

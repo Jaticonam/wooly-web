@@ -2,6 +2,7 @@ import ProductMerchandisingEditor from "./ProductMerchandisingEditor";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Pencil, Lock, Save, X } from "lucide-react";
 import { z } from "zod";
+import { useProfileEditor } from "./ProfileEditorCoordinator";
 import ProductTierPriceEditor from "./ProductTierPriceEditor";
 import ProductInventoryEditor from "./ProductInventoryEditor";
 import { ProductIdentityFields } from "../CreateProductPanel/ProductCommercialFields";
@@ -80,7 +81,8 @@ export default function ProductCommercialEditor({
     (description.trim() || null) !== (original.description?.trim() || null) ||
     categoryId !== (original.category?.id ?? "")
   );
-  const canSaveIdentity = dirty && nameValid && descriptionValid && categoryValid && !busy;
+  const coordination = useProfileEditor(dirty);
+  const canSaveIdentity = dirty && nameValid && descriptionValid && categoryValid && !busy && !coordination.locked;
 
   async function start() {
     if (pending.current) return;
@@ -140,6 +142,7 @@ export default function ProductCommercialEditor({
 
     if (!original || pending.current) return;
 
+    if (!coordination.acquire()) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -240,6 +243,7 @@ export default function ProductCommercialEditor({
         setError(detail);
       }
     } finally {
+      coordination.release();
       pending.current = false;
       setBusy(false);
     }
@@ -356,7 +360,7 @@ export default function ProductCommercialEditor({
               {identityOnly && <X size={15} aria-hidden="true" />}Cancelar
             </button>
 
-            <button type="submit" disabled={identityOnly ? !canSaveIdentity : busy}>
+            <button type="submit" disabled={identityOnly ? !canSaveIdentity : busy || coordination.locked}>
               {identityOnly && <Save size={15} aria-hidden="true" />}
               {busy ? "Guardando..." : "Guardar cambios"}
             </button>

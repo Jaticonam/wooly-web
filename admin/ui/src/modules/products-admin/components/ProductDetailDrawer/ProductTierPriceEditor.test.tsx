@@ -128,6 +128,10 @@ describe("ProductTierPriceEditor", () => {
     expect(screen.getByText("Estado CORE: Activa")).toBeVisible();
     expect(screen.getByText("Solo lectura")).toBeVisible();
     expect(screen.getAllByRole("spinbutton")).toHaveLength(5);
+    const unit = screen.getByLabelText("1 unidad").closest(".product-tier-editor__tier");
+    const offer = screen.getByText("S/ 14.00").closest(".product-tier-editor__offer");
+    expect(unit?.parentElement).toBe(offer?.parentElement);
+    expect(screen.getByLabelText("3 unidades").closest(".product-tier-editor__tier")?.parentElement).not.toBe(unit?.parentElement);
     expect(updateAdminProductTierPrices).not.toHaveBeenCalled();
   });
 

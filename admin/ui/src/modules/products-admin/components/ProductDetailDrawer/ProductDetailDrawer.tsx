@@ -217,12 +217,8 @@ function ProductDetailDrawerContent({
 
             <div className="product-detail-drawer__overviewData">
               <div className="product-detail-drawer__eyebrow">
+                <span>Código</span>
                 <code>{product.code?.trim() || "Sin código"}</code>
-                <span className="product-detail-drawer__category">{product.category || "Sin categoría"}</span>
-              </div>
-              <div className={`product-detail-drawer__stock is-${presentation.stockTone}`}>
-                <Package size={15} aria-hidden="true" /><span>Inventario</span>
-                <strong>{presentation.stockLabel}</strong>
               </div>
               <section className="product-detail-drawer__quickPrices" aria-label="Precios comerciales del resumen">
                 <h3>Precios comerciales</h3>
@@ -249,13 +245,21 @@ function ProductDetailDrawerContent({
                 ) : <p>Sin precios registrados.</p>}
                 {!isValidPrice(product.price_1) && priceTiers.length > 0 && <p>Precio unitario no disponible.</p>}
               </section>
-              <dl className="product-detail-drawer__identity">
-                <div><dt>Código de barras</dt><dd>{product.barcode?.trim() || "Sin asignar"}</dd></div>
-                <div><dt>SUNAT</dt><dd>{product.sunatCode?.trim() || "Sin asignar"}</dd></div>
-              </dl>
-              <section className="product-detail-drawer__description">
-                <h3>Descripción comercial</h3>
-                <p>{product.description?.trim() || "Sin descripción comercial."}</p>
+              <section className="product-detail-drawer__generalData" aria-label="Datos generales del resumen">
+                <h3>Datos generales</h3>
+                <dl className="product-detail-drawer__identity">
+                  <div><dt>Categoría</dt><dd>{product.category || "Sin categoría"}</dd></div>
+                  <div><dt>Código de barras</dt><dd>{product.barcode?.trim() || "Sin asignar"}</dd></div>
+                  <div><dt>SUNAT</dt><dd>{product.sunatCode?.trim() || "Sin asignar"}</dd></div>
+                </dl>
+                <div className={`product-detail-drawer__stock is-${presentation.stockTone}`}>
+                  <Package size={15} aria-hidden="true" /><span>Inventario</span>
+                  <strong>{presentation.stockLabel}</strong>
+                </div>
+                <section className="product-detail-drawer__description">
+                  <h3>Descripción comercial</h3>
+                  <p>{product.description?.trim() || "Sin descripción comercial."}</p>
+                </section>
               </section>
             </div>
           </section>

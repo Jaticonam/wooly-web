@@ -165,6 +165,28 @@ describe("ProductDetailDrawer", () => {
     expect(screen.queryByText("Operaciones")).not.toBeInTheDocument();
   });
 
+  it("ordena código, unitario y oferta, volumen y datos generales sin duplicar inventario", () => {
+    renderDrawer({ ...product, price_6: 4.9, price_offer: 4.5 });
+    const summary = screen.getByRole("region", { name: "Resumen operativo" });
+    const prices = within(summary).getByRole("region", { name: "Precios comerciales del resumen" });
+    const general = within(summary).getByRole("region", { name: "Datos generales del resumen" });
+    const code = within(summary).getByText("CT-553");
+    const unit = within(prices).getByText("1 unidad");
+    const offer = within(prices).getByText("Precio oferta");
+    const volume = within(prices).getByText("6 unidades");
+    const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(code, unit)).toBe(true);
+    expect(before(unit, offer)).toBe(true);
+    expect(before(offer, volume)).toBe(true);
+    expect(before(volume, general)).toBe(true);
+    expect(within(general).getByText("flores")).toBeVisible();
+    expect(within(general).getByText("00123")).toBeVisible();
+    expect(within(general).getByText("10101501")).toBeVisible();
+    expect(within(general).getByText("Disponible · 24")).toBeVisible();
+    expect(within(general).getByText(product.description)).toBeVisible();
+    expect(within(summary).getAllByText("Disponible · 24")).toHaveLength(1);
+  });
+
   it("presenta oferta por separado, sin reemplazar ni tachar precios de la BD", () => {
     renderDrawer({ ...product, price_offer: 4.5 });
     expect(within(screen.getByRole("region", { name: "Precios comerciales del resumen" })).getByText("Precio oferta")).toBeInTheDocument();

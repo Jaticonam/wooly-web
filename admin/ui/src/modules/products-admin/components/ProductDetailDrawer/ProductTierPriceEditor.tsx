@@ -1,10 +1,8 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { Pencil, Save, X, Lock, Tag } from "lucide-react";
 import { z } from "zod";
 
-import {
-  ProductPriceFields,
-  quantities,
-} from "../CreateProductPanel/ProductCommercialFields";
+import { quantities } from "../CreateProductPanel/ProductCommercialFields";
 
 import {
   loadAdminProductPricing,
@@ -69,17 +67,39 @@ function parsePricing(value: unknown): Pricing {
 const equal = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
+const MAX_PRICE = 9999999999.99;
+function parsePrice(raw: string | undefined): number | null {
+  const value = raw?.trim() ?? "";
+  const amount = Number(value);
+  return /^\d+(?:\.\d{1,2})?$/.test(value) && Number.isFinite(amount) &&
+    amount > 0 && amount <= MAX_PRICE ? amount : null;
+}
+
+const formatPrice = (value: number) => new Intl.NumberFormat("es-PE", {
+  style: "currency", currency: "PEN", minimumFractionDigits: 2,
+}).format(value);
+
 export default function ProductTierPriceEditor({
   brandId,
   productId,
   onSaved,
 }: Props) {
+  const fieldId = useId();
   const [snapshot, setSnapshot] = useState<Pricing | null>(null);
   const [prices, setPrices] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const pending = useRef(false);
+
+  const dirty = !!snapshot && snapshot.tiers.some(tier =>
+    parsePrice(prices[tier.minimumQuantity]) !== tier.unitPrice);
+  const allValid = !!snapshot && snapshot.tiers.every(tier =>
+    parsePrice(prices[tier.minimumQuantity]) !== null);
+  const basePrice = parsePrice(prices[1]);
+  const offerConflict = snapshot?.offer?.status === "ACTIVE" &&
+    basePrice !== null && snapshot.offer.unitPrice >= basePrice;
+  const canSave = dirty && allValid && !offerConflict && !busy;
 
   async function start() {
     if (pending.current) return;
@@ -127,15 +147,9 @@ export default function ProductTierPriceEditor({
 
     try {
       const tiers = snapshot.tiers.map(tier => {
-        const value = prices[tier.minimumQuantity]?.trim() ?? "";
-        const unitPrice = Number(value);
+        const unitPrice = parsePrice(prices[tier.minimumQuantity]);
 
-        if (
-          !/^\d+(?:\.\d{1,2})?$/.test(value) ||
-          !Number.isFinite(unitPrice) ||
-          unitPrice <= 0 ||
-          unitPrice > 9999999999.99
-        ) {
+        if (unitPrice === null) {
           throw new Error(
             `Precio invalido para ${tier.minimumQuantity} unidades.`,
           );
@@ -227,8 +241,9 @@ export default function ProductTierPriceEditor({
 
   return (
     <section
-      className="create-product-panel"
+      className="create-product-panel product-tier-editor"
       aria-label="Precios escalonados"
+      aria-busy={busy}
     >
       {error && (
         <p role="alert" className="create-product-panel__error">
@@ -239,13 +254,18 @@ export default function ProductTierPriceEditor({
       {message && <p role="status">{message}</p>}
 
       {!snapshot ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void start()}
-        >
-          {busy ? "Cargando precios..." : "Editar precios"}
-        </button>
+        <div className="product-tier-editor__intro">
+          <p>Modifica los importes de las escalas existentes. La oferta y los tramos sin registrar permanecen en solo lectura.</p>
+          <button
+            type="button"
+            className="product-tier-editor__edit wooly-button--secondary"
+            disabled={busy}
+            onClick={() => void start()}
+          >
+            <Pencil size={15} aria-hidden="true" />
+            {busy ? "Cargando precios..." : "Editar precios"}
+          </button>
+        </div>
       ) : (
         <form
           className="create-product-panel"
@@ -258,33 +278,66 @@ export default function ProductTierPriceEditor({
           >
             <legend>Precios comerciales</legend>
 
-            <p>
-              {snapshot.priceList.name} - {snapshot.priceList.currency}
-            </p>
+            <div className="product-tier-editor__context">
+              <strong>{snapshot.priceList.name}</strong>
+              <span>{snapshot.priceList.currency} · {snapshot.tiers.length}/5 escalas registradas</span>
+            </div>
 
-            <ProductPriceFields
-              currency={snapshot.priceList.currency}
-              prices={prices}
-              setPrices={setPrices}
-              editableQuantities={
-                snapshot.tiers.map(tier => tier.minimumQuantity)
-              }
-            />
+            <div className="product-tier-editor__grid">
+              {quantities.map(quantity => {
+                const tier = snapshot.tiers.find(item => item.minimumQuantity === quantity);
+                const parsed = parsePrice(prices[quantity]);
+                const invalid = !!tier && (parsed === null || (quantity === 1 && offerConflict));
+                const changed = !!tier && parsed !== tier.unitPrice;
+                const id = `${fieldId}-tier-${quantity}`;
+                return (
+                  <div key={quantity} className={`product-tier-editor__tier${quantity === 1 ? " is-unit" : ""}${!tier ? " is-unavailable" : ""}`}>
+                    <label htmlFor={id}>{quantity === 1 ? "1 unidad" : `${quantity} unidades`}</label>
+                    <div className="product-tier-editor__input">
+                      <span aria-hidden="true">S/</span>
+                      <input id={id} type="number" inputMode="decimal"
+                        min="0.01" max={MAX_PRICE} step="0.01"
+                        disabled={!tier || busy}
+                        value={prices[quantity] ?? ""}
+                        aria-invalid={invalid}
+                        aria-describedby={`${id}-help`}
+                        onChange={event => {
+                          if (tier) setPrices(current => ({ ...current, [quantity]: event.target.value }));
+                        }} />
+                    </div>
+                    <p id={`${id}-help`} className={invalid ? "is-invalid" : undefined}>
+                      {!tier ? "Sin registrar · bloqueado" : parsed === null
+                        ? "Importe positivo, máximo 2 decimales."
+                        : quantity === 1 && offerConflict ? "Debe superar la oferta activa."
+                        : changed ? `Anterior: ${formatPrice(tier.unitPrice)}` : "Importe registrado"}
+                    </p>
+                  </div>
+                );
+              })}
+              <div className="product-tier-editor__offer">
+                <div className="product-tier-editor__offerTitle">
+                  <Tag size={15} aria-hidden="true" /><strong>Oferta</strong>
+                  <Lock size={13} aria-hidden="true" />
+                </div>
+                {snapshot.offer ? (
+                  <>
+                    <strong className="product-tier-editor__offerValue">{formatPrice(snapshot.offer.unitPrice)}</strong>
+                    <p>Estado CORE: {snapshot.offer.status === "ACTIVE" ? "Activa" : snapshot.offer.status}</p>
+                  </>
+                ) : <p>Sin oferta registrada.</p>}
+                <p>Solo lectura</p>
+              </div>
+            </div>
 
             <p className="create-product-panel__sectionHelp">
-              Solo se modifican importes de tramos existentes.
-              Los tramos vacios permanecen deshabilitados.
-            </p>
-
-            <p>
-              Oferta: {snapshot.offer
-                ? `S/ ${snapshot.offer.unitPrice.toFixed(2)}`
-                : "Sin oferta"}
-              {" - Solo lectura"}
+              Solo se modifican importes de tramos existentes. Los tramos vacíos permanecen deshabilitados.
             </p>
           </fieldset>
 
           <div className="create-product-panel__actions">
+            <span className="create-product-panel__actionsNote">
+              {busy ? "Procesando en CORE TEST…" : dirty ? "Cambios sin guardar · CORE TEST" : "Sin cambios · CORE TEST"}
+            </span>
             <button
               type="button"
               disabled={busy}
@@ -294,10 +347,11 @@ export default function ProductTierPriceEditor({
                 setMessage("");
               }}
             >
-              Cancelar precios
+              <X size={15} aria-hidden="true" />Cancelar precios
             </button>
 
-            <button type="submit" disabled={busy}>
+            <button type="submit" disabled={!canSave}>
+              <Save size={15} aria-hidden="true" />
               {busy ? "Guardando precios..." : "Guardar precios"}
             </button>
           </div>

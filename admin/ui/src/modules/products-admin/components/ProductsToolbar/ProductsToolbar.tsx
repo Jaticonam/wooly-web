@@ -49,6 +49,8 @@ interface ProductsToolbarProps {
   columns: ProductAdminColumnVisibility;
   hasActiveFilters: boolean;
   showActiveFilterChips?: boolean;
+  showDensityInAllViews?: boolean;
+  onResetDisplayPreferences?: () => void;
   // Capacidad opcional: Campañas reutiliza la barra sin motor de ordenamiento.
   sort?: ProductAdminSort;
   onSortChange?: (sort: ProductAdminSort) => void;
@@ -79,6 +81,8 @@ export default function ProductsToolbar({
   columns,
   hasActiveFilters,
   showActiveFilterChips = false,
+  showDensityInAllViews = false,
+  onResetDisplayPreferences,
   sort,
   onSortChange,
   onFiltersChange,
@@ -416,8 +420,7 @@ export default function ProductsToolbar({
         </div>
       </div>
 
-      {viewMode === "table" ? (
-        <>
+      {viewMode === "table" || showDensityInAllViews ? (
           <label className="products-toolbar__field products-toolbar__density">
             <span className="products-toolbar__label">
               Densidad
@@ -441,7 +444,9 @@ export default function ProductsToolbar({
               </option>
             </select>
           </label>
+      ) : null}
 
+      {viewMode === "table" ? (
           <div className="products-toolbar__field products-toolbar__columnsField">
             <span className="products-toolbar__label">
               Columnas
@@ -482,7 +487,6 @@ export default function ProductsToolbar({
               </div>
             </details>
           </div>
-        </>
       ) : null}
 
 
@@ -523,6 +527,14 @@ export default function ProductsToolbar({
             {visibleCount ?? "—"} visibles
           </span>
         </div>
+
+        {onResetDisplayPreferences ? (
+          <button className="products-toolbar__clear products-toolbar__resetDisplay" type="button"
+            title="Restablece vista, densidad, columnas, orden y tamaño de página sin borrar filtros ni selección"
+            onClick={onResetDisplayPreferences}>
+            Restablecer vista
+          </button>
+        ) : null}
 
         {hasActiveFilters ? (
           <button

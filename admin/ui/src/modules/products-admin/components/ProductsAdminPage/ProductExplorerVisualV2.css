@@ -521,3 +521,11 @@ button.products-admin-page__metric:disabled { cursor: default; }
 /* WPM-01D — alcance de selección explícito, incluso fuera de la página. */
 .products-admin-page__selectionSummary { min-width: 0; }
 .products-admin-page__selectionSummary .products-admin-page__selectionBreakdown { color: var(--wooly-ui-ink); font-variant-numeric: tabular-nums; }
+
+/* WPM-01E.5 — preferencias de presentación independientes de filtros. */
+.products-admin-page .products-toolbar__resetDisplay {
+  margin-left: auto; min-height: 30px; padding: 4px 8px;
+  border: 1px solid var(--wooly-ui-border); border-radius: var(--wooly-ui-radius-sm);
+  background: var(--wooly-ui-surface); color: var(--wooly-ui-muted);
+}
+.products-admin-page .products-toolbar__resetDisplay:hover { border-color: var(--wooly-ui-action); color: var(--wooly-ui-ink); }

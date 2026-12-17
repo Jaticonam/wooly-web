@@ -17,6 +17,7 @@ import {
 import type { Product } from "@wooly/contracts/types/product";
 
 import ProductsAdminPage from "./ProductsAdminPage";
+import { PRODUCT_ADMIN_PREFERENCES_KEY, loadProductAdminPreferences } from "../../domain/ProductAdminPreferences";
 
 vi.mock("@/modules/products-admin/hooks/useAdminProducts", () => ({
   PRODUCT_ADMIN_PROTECTED_MODE: false,
@@ -87,6 +88,7 @@ vi.mock("@/modules/products-admin/components/ProductAdminExplorer/ProductAdminEx
 }));
 
 beforeEach(() => {
+  window.localStorage.removeItem(PRODUCT_ADMIN_PREFERENCES_KEY);
   vi.clearAllMocks();
   vi.mocked(useAdminAuth).mockReturnValue({
     status: "authenticated",
@@ -884,5 +886,50 @@ it("bloquea la publicación masiva cuando toda la selección ya está publicada"
   fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
   expect(screen.getByRole("button", { name: "Publicar seleccionados" })).toBeDisabled();
   expect(screen.getByText("Para revisión de publicación: 0 · Ya publicados excluidos: 1")).toBeInTheDocument();
+  expect(publishAdminProduct).not.toHaveBeenCalled();
+});
+
+it("persiste preferencias de presentación al remontar sin restaurar filtros ni selección", () => {
+  const product: Product = { id: "pref-p", title: "Producto de prueba", description: "", category: "flores",
+    price_1: 10, stock: 3, img: "", status: "borrador" };
+  const reload = vi.fn().mockResolvedValue(undefined);
+  vi.mocked(useAdminProducts).mockReturnValue({
+    data: [product], isLoading: false, isFullCatalogLoaded: true, categories: [], error: null, reload,
+  });
+  const mount = () => render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+  const first = mount();
+  expect(screen.getByLabelText("Densidad de productos")).toHaveValue("comfortable");
+  fireEvent.change(screen.getByLabelText("Densidad de productos"), { target: { value: "compact" } });
+  fireEvent.click(screen.getByRole("button", { name: "Tabla" }));
+  fireEvent.click(screen.getByLabelText("Imagen"));
+  fireEvent.change(screen.getByLabelText("Ordenar productos"), { target: { value: "price-desc" } });
+  fireEvent.change(screen.getByLabelText("Productos por página"), { target: { value: "25" } });
+  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar productos" }), { target: { value: "Producto" } });
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
+  expect(screen.getByText("1 seleccionados")).toBeInTheDocument();
+  expect(loadProductAdminPreferences()).toMatchObject({ viewMode: "table", density: "compact",
+    columns: { image: false }, sort: "price-desc", pageSize: 25 });
+  first.unmount();
+
+  mount();
+  expect(screen.getByRole("button", { name: "Tabla" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Densidad de productos")).toHaveValue("compact");
+  expect(screen.getByLabelText("Imagen")).not.toBeChecked();
+  expect(screen.getByLabelText("Ordenar productos")).toHaveValue("price-desc");
+  expect(screen.getByLabelText("Productos por página")).toHaveValue("25");
+  expect(screen.getByRole("searchbox", { name: "Buscar productos" })).toHaveValue("");
+  expect(screen.getByText("0 seleccionados")).toBeInTheDocument();
+
+  fireEvent.change(screen.getByRole("searchbox", { name: "Buscar productos" }), { target: { value: "Producto" } });
+  fireEvent.click(screen.getByRole("button", { name: "Seleccionar visibles" }));
+  fireEvent.click(screen.getByRole("button", { name: "Restablecer vista" }));
+  expect(screen.getByRole("button", { name: "Tarjetas" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Densidad de productos")).toHaveValue("comfortable");
+  expect(screen.getByLabelText("Ordenar productos")).toHaveValue("relevance");
+  expect(screen.getByLabelText("Productos por página")).toHaveValue("50");
+  expect(screen.getByRole("searchbox", { name: "Buscar productos" })).toHaveValue("Producto");
+  expect(screen.getByText("1 seleccionados")).toBeInTheDocument();
+  expect(loadProductAdminPreferences().columns.image).toBe(true);
+  expect(reload).not.toHaveBeenCalled();
   expect(publishAdminProduct).not.toHaveBeenCalled();
 });

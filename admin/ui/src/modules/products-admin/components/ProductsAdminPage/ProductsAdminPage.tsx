@@ -37,8 +37,8 @@ import { useAdminProducts } from "../../hooks/useAdminProducts";
 import ProductAdminExplorer from "@/modules/products-admin/components/ProductAdminExplorer/ProductAdminExplorer";
 import ProductDetailDrawer from "@/modules/products-admin/components/ProductDetailDrawer/ProductDetailDrawer";
 import ProductsToolbar from "@/modules/products-admin/components/ProductsToolbar/ProductsToolbar";
-import { DEFAULT_PRODUCT_ADMIN_SORT, sortAdminProducts, type ProductAdminSort } from "../../domain/ProductAdminSort";
-import { DEFAULT_PRODUCT_ADMIN_PAGE_SIZE, PRODUCT_ADMIN_PAGE_SIZES, paginateAdminProducts, type ProductAdminPageSize } from "../../domain/ProductAdminPagination";
+import { sortAdminProducts, type ProductAdminSort } from "../../domain/ProductAdminSort";
+import { PRODUCT_ADMIN_PAGE_SIZES, paginateAdminProducts, type ProductAdminPageSize } from "../../domain/ProductAdminPagination";
 
 import {
   EMPTY_PRODUCT_ADMIN_FILTERS,
@@ -59,12 +59,8 @@ import {
   toggleVisibleProductAdminSelection,
 } from "@/modules/products-admin/domain/ProductAdminSelection";
 
-import {
-  DEFAULT_PRODUCT_ADMIN_COLUMNS,
-  type ProductAdminColumnVisibility,
-  type ProductAdminDensity,
-  type ProductAdminOptionalColumnKey,
-} from "@/modules/products-admin/domain/ProductAdminDisplay";
+import type { ProductAdminDensity, ProductAdminOptionalColumnKey } from "@/modules/products-admin/domain/ProductAdminDisplay";
+import { defaultProductAdminPreferences, loadProductAdminPreferences, saveProductAdminPreferences } from "../../domain/ProductAdminPreferences";
 
 import type { ProductAdminViewMode } from "@/modules/products-admin/domain/ProductAdminViewMode";
 
@@ -109,17 +105,20 @@ export default function ProductsAdminPage() {
 
 
   const [filters, setFilters] = useState<ProductAdminFilterState>(EMPTY_PRODUCT_ADMIN_FILTERS);
-  const [sort, setSort] = useState<ProductAdminSort>(DEFAULT_PRODUCT_ADMIN_SORT);
-  const [pageSize, setPageSize] = useState<ProductAdminPageSize>(DEFAULT_PRODUCT_ADMIN_PAGE_SIZE);
+  const [preferences, setPreferences] = useState(() => loadProductAdminPreferences());
+  const { sort, pageSize, viewMode, density, columns } = preferences;
   const [requestedPage, setRequestedPage] = useState(1);
 
-  const [viewMode, setViewMode] = useState<ProductAdminViewMode>("grid");
+  useEffect(() => { saveProductAdminPreferences(preferences); }, [preferences]);
 
-  const [density, setDensity] = useState<ProductAdminDensity>("comfortable");
-
-  const [columns, setColumns] = useState<ProductAdminColumnVisibility>(
-    DEFAULT_PRODUCT_ADMIN_COLUMNS,
-  );
+  const setSort = (sort: ProductAdminSort) => setPreferences(current => ({ ...current, sort }));
+  const setPageSize = (pageSize: ProductAdminPageSize) => setPreferences(current => ({ ...current, pageSize }));
+  const setViewMode = (viewMode: ProductAdminViewMode) => setPreferences(current => ({ ...current, viewMode }));
+  const setDensity = (density: ProductAdminDensity) => setPreferences(current => ({ ...current, density }));
+  const resetDisplayPreferences = () => {
+    setPreferences(defaultProductAdminPreferences());
+    setRequestedPage(1);
+  };
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
@@ -409,9 +408,9 @@ export default function ProductsAdminPage() {
   };
 
   const toggleColumn = (column: ProductAdminOptionalColumnKey) => {
-    setColumns((current) => ({
+    setPreferences(current => ({
       ...current,
-      [column]: !current[column],
+      columns: { ...current.columns, [column]: !current.columns[column] },
     }));
   };
 
@@ -535,6 +534,8 @@ export default function ProductsAdminPage() {
           columns={columns}
           hasActiveFilters={hasActiveProductAdminFilters(filters)}
           showActiveFilterChips
+          showDensityInAllViews
+          onResetDisplayPreferences={resetDisplayPreferences}
           onFiltersChange={changeFilters}
           sort={sort}
           onSortChange={changeSort}

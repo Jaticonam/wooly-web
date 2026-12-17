@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
+import { Lock, Package, Tag, Images, Plus, CheckCircle2, Warehouse } from "lucide-react";
 import AdminModal from "@/modules/admin/components/AdminModal/AdminModal";
 import ProductCodeImageMatches from "./ProductCodeImageMatches";
 import {
@@ -35,6 +36,18 @@ export default function CreateProductPanel({
   const [prices, setPrices] = useState<Record<number, string>>({});
   const pending = useRef(false);
   const loadGeneration = useRef(0);
+  const [uncertain, setUncertain] = useState(false);
+  const dirty = [code, barcode, sunatCode, name, description, categoryId, ...Object.values(prices)].some(value => value.trim() !== "");
+  const validIdentity = !!code.trim() && !!name.trim() && !!options?.categories.some(category => category.id === categoryId);
+  const hasPrices = quantities.some(quantity => !!prices[quantity]?.trim());
+  const validPrices = !hasPrices || (
+    options?.priceLists.length === 1 && !!prices[1]?.trim() &&
+    quantities.every(quantity => {
+      const raw = prices[quantity]?.trim() ?? "";
+      const amount = Number(raw);
+      return !raw || (/^\d+(?:\.\d{1,2})?$/.test(raw) && Number.isFinite(amount) && amount > 0 && amount <= 9999999999.99);
+    })
+  );
 
   async function loadOptions() {
     const generation = ++loadGeneration.current;
@@ -63,18 +76,20 @@ export default function CreateProductPanel({
     setCategoryId("");
     setPrices({});
     setCreated(null);
+    setUncertain(false);
     setOpen(true);
     void loadOptions();
   }
   function close() {
     if (pending.current) return;
+    if (!created && dirty && !window.confirm(uncertain ? "El resultado del alta no está confirmado. Verifica el código en CORE antes de repetirla. ¿Cerrar el formulario?" : "Hay datos sin guardar. ¿Cerrar y descartar el alta?")) return;
     loadGeneration.current += 1;
     setOpen(false);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current || !options) return;
+    if (pending.current || !options || uncertain) return;
     if (
       !code.trim() || !name.trim() ||
       !options.categories.some((category) => category.id === categoryId)
@@ -89,14 +104,10 @@ export default function CreateProductPanel({
         unitPrice: Number(prices[minimumQuantity]),
       }));
     if (
-      tiers.length &&
-      (!tiers.some((tier) => tier.minimumQuantity === 1) ||
-        tiers.some(
-          (tier) => !Number.isFinite(tier.unitPrice) || tier.unitPrice <= 0,
-        ))
+      !validPrices
     ) {
       setError(
-        "Los precios deben ser positivos e incluir el precio por 1 unidad.",
+        "Los precios deben ser positivos, con hasta 2 decimales, e incluir el precio por 1 unidad y una lista válida.",
       );
       return;
     }
@@ -104,22 +115,27 @@ export default function CreateProductPanel({
     setSubmitting(true);
     setError("");
     try {
-      setCreated(
-        await provider.create({
-          code, barcode, sunatCode,
-          name,
-          description,
-          brandId: options.id,
-          categoryId,
-          ...(tiers.length ? { tiers } : {}),
-        }),
-      );
+      const result = await provider.create({
+        code, barcode, sunatCode,
+        name,
+        description,
+        brandId: options.id,
+        categoryId,
+        ...(tiers.length ? { tiers } : {}),
+      });
+      if (!result.id?.trim() || result.status !== "DRAFT" || result.brandId !== options.id ||
+          result.categoryId !== categoryId || result.code !== code.trim() || result.name !== name.trim()) {
+        setUncertain(true);
+        throw new Error("CORE no confirmó la identidad esperada. Verifica el código antes de repetir el alta.");
+      }
+      setCreated(result);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "No se pudo crear el producto.",
-      );
+      const detail = cause instanceof Error ? cause.message : "No se pudo crear el producto.";
+      // Un error ambiguo posterior al POST no autoriza un segundo envío.
+      if (!/^(CORE rechazó los datos|WOOLY_ADMIN_PRODUCT_CREATE_HTTP_(400|401|403|409|422)(?!\d)|Categoría inválida)/.test(detail)) {
+        setUncertain(true);
+      }
+      setError(detail);
     } finally {
       pending.current = false;
       setSubmitting(false);
@@ -132,8 +148,9 @@ export default function CreateProductPanel({
         type="button"
         className="products-admin-page__syncButton"
         onClick={start}
+        aria-label="+ Crear producto"
       >
-        + Crear producto
+        <Plus size={16} aria-hidden="true" /> Crear producto
       </button>
       {open && (
         <AdminModal
@@ -144,23 +161,21 @@ export default function CreateProductPanel({
           onClose={close}
         >
           {created ? (
-            <div className="create-product-panel create-product-panel--success" role="status">
-              <div className="create-product-panel__successIcon" aria-hidden="true">✓</div>
+            <div className="create-product-panel wooly-create-product create-product-panel--success" role="status">
+              <div className="create-product-panel__successIcon" aria-hidden="true"><CheckCircle2 size={25} /></div>
               <h3>Producto creado correctamente</h3>
               <p>{created.name}</p>
               <p>Código: <strong>{created.code}</strong></p>
               <p>Estado: {created.status}</p>
-              <p>
-                Disponible para el próximo Rebase a Google Sheets. El listado se
-                actualizará al proyectar y cargar el catálogo.
-              </p>
+              <p>Alta confirmada en CORE. Actualiza el catálogo desde Productos para consultar el nuevo borrador.</p>
+              <p>La publicación, las existencias y la gestión comercial se completan desde el perfil del producto.</p>
               <div className="create-product-panel__actions">
                 <button type="button" onClick={close}>Cerrar</button>
               </div>
             </div>
           ) : (
             <form
-              className="create-product-panel"
+              className="create-product-panel wooly-create-product"
               onSubmit={(event) => void submit(event)}
               aria-busy={loading || submitting}
             >
@@ -168,7 +183,7 @@ export default function CreateProductPanel({
                 <div>
                   <span className="create-product-panel__eyebrow">ALTA DE PRODUCTO</span>
                   <h3>Información comercial</h3>
-                  <p>Completa los datos de identificación y los precios disponibles en JUNG CORE.</p>
+                  <p>Completa la identificación y, si corresponde, los precios. El producto se registra como borrador.</p>
                 </div>
                 <span className="create-product-panel__draft">Borrador</span>
               </div>
@@ -178,6 +193,7 @@ export default function CreateProductPanel({
                 </p>
               )}
               {error && <p role="alert" className="create-product-panel__error">{error}</p>}
+              {uncertain && <p className="wooly-create-product__warning" role="status"><Lock size={15} aria-hidden="true" /> Resultado no confirmado. Verifica la existencia del código en CORE antes de repetir el alta.</p>}
               {!loading && !options && (
                 <button type="button" onClick={() => void loadOptions()}>
                   Reintentar carga
@@ -186,16 +202,15 @@ export default function CreateProductPanel({
 
               <fieldset
                 className="create-product-panel__section"
-                disabled={loading || submitting || !options}
+                disabled={loading || submitting || uncertain || !options}
               >
-                <legend>1. Identificación del producto</legend>
+                <legend><Package size={15} aria-hidden="true" /> 1. Identificación del producto</legend>
                 <div className="create-product-panel__grid">
                   <div className="create-product-panel__field">
                     <label htmlFor="create-product-code">Código</label>
                     <input id="create-product-code" required value={code}
                       placeholder="Ej. OSO20CM"
                       onChange={(event) => setCode(event.target.value)} />
-                    <ProductCodeImageMatches code={code} />
                   </div>
                   <ProductIdentityFields
                     idPrefix="create-product"
@@ -208,45 +223,6 @@ export default function CreateProductPanel({
                     setDescription={setDescription}
                     autoFocus
                   />
-                </div>
-                {options && !options.categories.length && (
-                  <p role="status">
-                    CORE no tiene categorías activas disponibles para esta marca.
-                  </p>
-                )}
-              </fieldset>
-
-              <fieldset
-                className="create-product-panel__section"
-                disabled={loading || submitting || !options || options.priceLists.length !== 1}
-              >
-                <legend>2. Precios comerciales</legend>
-                {options?.priceLists.length === 1 ? (
-                  <>
-                    <p className="create-product-panel__sectionHelp">
-                      Precios unitarios opcionales en {options.priceLists[0].currency} ·{" "}
-                      {options.priceLists[0].name}. Si ingresas precios, incluye 1 unidad.
-                    </p>
-                    <ProductPriceFields
-                      currency={options.priceLists[0].currency}
-                      prices={prices}
-                      setPrices={setPrices}
-                    />
-                  </>
-                ) : (
-                  <p className="create-product-panel__sectionHelp">
-                    Los precios se habilitan cuando CORE tiene una única lista
-                    predeterminada activa.
-                  </p>
-                )}
-              </fieldset>
-
-              <fieldset
-                className="create-product-panel__section"
-                disabled={loading || submitting || !options}
-              >
-                <legend>3. Identificación adicional</legend>
-                <div className="create-product-panel__grid">
                   <div className="create-product-panel__field">
                     <label htmlFor="create-product-barcode">Código de barras</label>
                     <input id="create-product-barcode" value={barcode}
@@ -259,27 +235,63 @@ export default function CreateProductPanel({
                       placeholder="Opcional"
                       onChange={(event) => setSunatCode(event.target.value)} />
                   </div>
+
                 </div>
-                <p className="create-product-panel__sectionHelp">
-                  El código es obligatorio. Código de barras y Código SUNAT son opcionales.
-                </p>
+                <p className="create-product-panel__sectionHelp">El código es obligatorio. Código de barras y Código SUNAT son opcionales.</p>
+                {options && !options.categories.length && (
+                  <p role="status">
+                    CORE no tiene categorías activas disponibles para esta marca.
+                  </p>
+                )}
               </fieldset>
 
+              <fieldset
+                className="create-product-panel__section"
+                disabled={loading || submitting || uncertain || !options || options.priceLists.length !== 1}
+              >
+                <legend><Tag size={15} aria-hidden="true" /> 2. Precios comerciales</legend>
+                {options?.priceLists.length === 1 ? (
+                  <>
+                    <p className="create-product-panel__sectionHelp">
+                      Precios unitarios opcionales en {options.priceLists[0].currency} ·{" "}
+                      {options.priceLists[0].name}. Si ingresas precios, incluye 1 unidad.
+                    </p>
+                    <ProductPriceFields
+                      currency={options.priceLists[0].currency}
+                      prices={prices}
+                      setPrices={setPrices}
+                      featured
+                    />
+                    <div className="wooly-create-product__offerNote"><Lock size={14} aria-hidden="true" /> Oferta: no se registra durante el alta. Solo lectura en el perfil actual.</div>
+                  </>
+                ) : (
+                  <p className="create-product-panel__sectionHelp">
+                    Los precios se habilitan cuando CORE tiene una única lista
+                    predeterminada activa.
+                  </p>
+                )}
+              </fieldset>
+
+              <section className="wooly-create-product__media" aria-label="Consulta de fotografías">
+                <h3><Images size={16} aria-hidden="true" /> Fotografías por código <span>Solo lectura</span></h3>
+                {code.trim() ? <ProductCodeImageMatches code={code} /> : <p>Escribe el código para consultar fotografías disponibles. No se vinculan durante el alta.</p>}
+              </section>
               <div className="create-product-panel__inventoryNote">
-                <strong>Inventario</strong>
+                <strong><Warehouse size={15} aria-hidden="true" /> Inventario · después del alta</strong>
                 <p>Inventario: el stock se administra por ubicación después del alta.</p>
               </div>
 
               <div className="create-product-panel__actions">
                 <span className="create-product-panel__actionsNote">
-                  El producto se registra como borrador.
+                  {uncertain ? "Verificación requerida · CORE" : dirty ? "Datos sin guardar · Alta como borrador" : "Alta como borrador · CORE"}
                 </span>
-                <button type="button" disabled={submitting} onClick={close}>
+                <button type="button" className="wooly-button--neutral" disabled={submitting} onClick={close}>
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={loading || submitting || !options?.categories.length}
+                  className="wooly-button--primary"
+                  disabled={loading || submitting || uncertain || !options?.categories.length || !validIdentity}
                 >
                   {submitting ? "Creando producto..." : "Crear producto"}
                 </button>

@@ -135,6 +135,45 @@ describe("CreateProductPanel", () => {
     await screen.findByText("CT-554");
     expect(core.create.mock.calls[0][0]).not.toHaveProperty("tiers");
   });
+  it("agrupa la escala unitaria, conserva las cuatro mayoristas y permite cancelar sin escribir", async () => {
+    const core = provider();
+    render(<CreateProductPanel provider={core} />);
+    await fill();
+    expect(screen.getByLabelText("1 unidad").closest(".wooly-create-prices__unit")).not.toBeNull();
+    expect(screen.getByLabelText("3 unidades").closest(".wooly-create-prices__volume")).not.toBeNull();
+    expect(screen.getByText(/Oferta: no se registra durante el alta/)).toBeVisible();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(screen.getByRole("dialog")).toBeVisible();
+      expect(screen.getByLabelText("Nombre")).toHaveValue("Ramo nuevo");
+      confirm.mockReturnValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(core.create).not.toHaveBeenCalled();
+    } finally { confirm.mockRestore(); }
+  });
+  it("bloquea reintento de un alta cuyo resultado es ambiguo", async () => {
+    const core = provider();
+    core.create.mockRejectedValue(new Error("TIMEOUT"));
+    render(<CreateProductPanel provider={core} />);
+    await fill();
+    fireEvent.click(screen.getByRole("button", { name: "Crear producto" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("TIMEOUT");
+    expect(screen.getByRole("button", { name: "Crear producto" })).toBeDisabled();
+    expect(screen.getByText(/Resultado no confirmado/)).toBeVisible();
+    expect(core.create).toHaveBeenCalledOnce();
+  });
+  it("rechaza respuesta de otra identidad sin habilitar segundo POST", async () => {
+    const core = provider();
+    core.create.mockResolvedValue({ ...product, brandId: "other" });
+    render(<CreateProductPanel provider={core} />);
+    await fill();
+    fireEvent.click(screen.getByRole("button", { name: "Crear producto" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("CORE no confirmó la identidad esperada");
+    expect(screen.getByRole("button", { name: "Crear producto" })).toBeDisabled();
+    expect(screen.queryByText("Producto creado correctamente")).not.toBeInTheDocument();
+  });
   it("requires a base tier before sending quantity prices", async () => {
     const core = provider();
     render(<CreateProductPanel provider={core} />);

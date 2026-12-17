@@ -69,6 +69,7 @@ export function ProductIdentityFields({
 
 interface PriceFieldsProps {
   editableQuantities?: readonly number[];
+  featured?: boolean;
   currency: string;
   prices: Record<number, string>;
   setPrices: Dispatch<SetStateAction<Record<number, string>>>;
@@ -79,36 +80,41 @@ export function ProductPriceFields({
   prices,
   setPrices,
   editableQuantities,
+  featured = false,
 }: PriceFieldsProps) {
-  return (
-                    <div className="create-product-panel__prices">
-                      {quantities.map((quantity) => (
-                        <label key={quantity}>
-                          {quantity === 1 ? "1 unidad" : quantity + " unidades"}
-                          <span className="create-product-panel__priceInput">
-                            <span aria-hidden="true">{currency === "PEN" ? "S/" : currency}</span>
-                            <input
-                              type="number"
-                              disabled={
-                                editableQuantities !== undefined &&
-                                !editableQuantities.includes(quantity)
-                              }
-                              aria-label={quantity === 1 ? "1 unidad" : quantity + " unidades"}
-                              min="0.01"
-                              max="9999999999.99"
-                              step="0.01"
-                              value={prices[quantity] ?? ""}
-                              onChange={(event) =>
-                                setPrices((current) => ({
-                                  ...current,
-                                  [quantity]: event.target.value,
-                                }))
-                              }
-                            />
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-
+  const renderPrice = (quantity: number) => (
+    <label key={quantity}>
+      {quantity === 1 ? "1 unidad" : quantity + " unidades"}
+      <span className="create-product-panel__priceInput">
+        <span aria-hidden="true">{currency === "PEN" ? "S/" : currency}</span>
+        <input
+          type="number"
+          inputMode="decimal"
+          disabled={
+            editableQuantities !== undefined &&
+            !editableQuantities.includes(quantity)
+          }
+          aria-label={quantity === 1 ? "1 unidad" : quantity + " unidades"}
+          min="0.01"
+          max="9999999999.99"
+          step="0.01"
+          value={prices[quantity] ?? ""}
+          onChange={(event) =>
+            setPrices((current) => ({
+              ...current,
+              [quantity]: event.target.value,
+            }))
+          }
+        />
+      </span>
+    </label>
   );
+  if (featured) return (
+    <div className="wooly-create-prices">
+      <div className="wooly-create-prices__unit">{renderPrice(1)}</div>
+      <span className="wooly-create-prices__label">Precios por volumen</span>
+      <div className="wooly-create-prices__volume">{quantities.filter(quantity => quantity !== 1).map(renderPrice)}</div>
+    </div>
+  );
+  return <div className="create-product-panel__prices">{quantities.map(renderPrice)}</div>;
 }

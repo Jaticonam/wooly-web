@@ -220,6 +220,40 @@ describe("ProductDetailDrawer", () => {
     expect(screen.getByRole("img", { name: product.title })).toHaveAttribute("src", "https://example.com/gallery.jpg");
   });
 
+  it("distingue observaciones del catálogo de la revisión oficial y utiliza el callback existente", () => {
+    const onPublish = vi.fn(), onOpenChange = vi.fn();
+    render(<ProductDetailDrawer product={{ ...product, status: "borrador" }} campaigns={campaigns} open onOpenChange={onOpenChange} onPublish={onPublish} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Publicación" }));
+    const panel = screen.getByRole("tabpanel", { name: "Publicación" });
+    expect(within(panel).getByText(/No constituyen una aprobación de publicación/)).toBeVisible();
+    expect(onPublish).not.toHaveBeenCalled();
+    fireEvent.click(within(panel).getByRole("button", { name: "Revisar publicación" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onPublish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: product.id }));
+  });
+
+  it("no permite revisión cuando no existe callback autorizado o hay revisión en curso", () => {
+    const onPublish = vi.fn();
+    const draft = { ...product, status: "borrador" };
+    const { rerender } = renderDrawer(draft);
+    fireEvent.click(screen.getByRole("tab", { name: "Publicación" }));
+    expect(screen.getByRole("button", { name: "Revisar publicación" })).toBeDisabled();
+    rerender(<ProductDetailDrawer product={draft} campaigns={campaigns} open onOpenChange={vi.fn()} onPublish={onPublish} publishing />);
+    expect(screen.getByRole("button", { name: "Revisión en curso…" })).toBeDisabled();
+    expect(onPublish).not.toHaveBeenCalled();
+  });
+
+  it("no ofrece publicar nuevamente un producto publicado", () => {
+    const onPublish = vi.fn();
+    render(<ProductDetailDrawer product={product} campaigns={campaigns} open onOpenChange={vi.fn()} onPublish={onPublish} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Publicación" }));
+    const panel = screen.getByRole("tabpanel", { name: "Publicación" });
+    expect(within(panel).getByText(/No se ofrece una segunda publicación/)).toBeVisible();
+    expect(within(panel).queryByRole("button", { name: "Revisar publicación" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Publicar producto" })).not.toBeInTheDocument();
+    expect(onPublish).not.toHaveBeenCalled();
+  });
+
   it("ejecuta el flujo existente de publicación al recibir su callback", () => {
     const onPublish = vi.fn();
     render(<ProductDetailDrawer product={{ ...product, status: "borrador" }} campaigns={campaigns} open onOpenChange={vi.fn()} onPublish={onPublish} />);

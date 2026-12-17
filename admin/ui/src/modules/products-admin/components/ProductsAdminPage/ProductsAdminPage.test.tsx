@@ -323,6 +323,21 @@ it("reviews the canonical product before POST, confirms, then reloads", async ()
   expect(screen.getByRole("status")).toHaveTextContent("Draft: publicación confirmada por JUNG CORE.");
 });
 
+it("opens canonical publication review from the profile without POST", async () => {
+  renderPublicationProduct();
+  vi.mocked(loadAdminProductPublicationReadiness).mockResolvedValue({
+    success: true, data: { productId: "core-p", ready: false,
+      reasons: ["PRICING_INVALID"], warnings: [], blockers: ["PRICING_INVALID"], requiredConfirmations: [] },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Abrir core-p" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Publicación" }));
+  fireEvent.click(within(screen.getByRole("tabpanel", { name: "Publicación" })).getByRole("button", { name: "Revisar publicación" }));
+  const dialog = await screen.findByRole("dialog", { name: "Revisar publicación" });
+  expect(loadAdminProductPublicationReadiness).toHaveBeenCalledExactlyOnceWith("b", "core-p");
+  expect(within(dialog).getByRole("button", { name: "Confirmar publicación" })).toBeDisabled();
+  expect(publishAdminProduct).not.toHaveBeenCalled();
+});
+
 it("cancels after GET without publishing", async () => {
   renderPublicationProduct();
 

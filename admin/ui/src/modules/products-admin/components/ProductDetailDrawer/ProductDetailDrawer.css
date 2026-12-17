@@ -441,3 +441,21 @@
   .product-detail-drawer .product-merch-editor .create-product-panel__actionsNote { flex-basis:100%; }
   .product-detail-drawer .product-merch-editor .create-product-panel__actions button { flex:1 1 135px; min-width:0; }
 }
+
+/* WPM-03H — estado de catálogo y acceso al flujo oficial de publicación. */
+.product-profile-publication__heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; }
+.product-profile-publication__heading h3,.product-profile-publication__review h3 { display:flex; align-items:center; gap:6px; }
+.product-profile-publication__heading > span:not(.product-detail-drawer__status) { font-size:12px; color:var(--wooly-ui-muted); }
+.product-profile-publication__metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:6px; min-width:0; }
+.product-profile-publication__metrics > div { display:grid; align-content:start; gap:5px; padding:8px 10px; min-width:0; background:var(--wooly-ui-workspace); border-radius:var(--wooly-ui-radius-sm); }
+.product-profile-publication__metrics span { display:flex; align-items:center; gap:5px; font-size:11px; color:var(--wooly-ui-muted); }
+.product-profile-publication__metrics strong { font-size:13px; color:var(--wooly-ui-ink); overflow-wrap:anywhere; }
+.product-profile-publication__observations,.product-profile-publication__review { display:grid; gap:8px; padding:9px 10px; min-width:0; border:1px solid var(--wooly-ui-border); border-radius:var(--wooly-ui-radius-sm); }
+.product-profile-publication__review ol { display:grid; gap:4px; padding-left:19px; margin:0; list-style:decimal; color:var(--wooly-ui-muted); font-size:12px; }
+.product-profile-publication__actions { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+.product-profile-publication__actions button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:var(--wooly-ui-control); padding:7px 12px; border-radius:var(--wooly-ui-radius-sm); font-size:12px; font-weight:650; }
+.product-profile-publication__actions span { display:inline-flex; align-items:center; gap:4px; color:var(--wooly-ui-muted); font-size:11px; }
+@media(max-width:630px) {
+  .product-profile-publication__metrics { grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr)); }
+  .product-profile-publication__actions button { min-height:44px; width:100%; }
+}

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, Images, Package, Tag, Send, Boxes, Megaphone, Upload, Maximize2, Minimize2, Lock, Pencil, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Images, Package, Tag, Send, Boxes, Megaphone, Upload, Maximize2, Minimize2, Lock, Pencil, X, ClipboardCheck, AlertCircle, Eye, ShoppingCart } from "lucide-react";
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Campaign, Product } from "@wooly/contracts/types/product";
@@ -82,7 +82,13 @@ export default function ProductDetailDrawer({
   const operationalState = resolveProductAdminOperationalState(product, {
     imageLoadFailed: images.some(item => !item.url || failedImages.has(item.key)),
   });
-  const canPublish = Boolean(onPublish) && !["publicado", "published"].includes(String(product.status ?? "").trim().toLowerCase());
+  const alreadyPublished = ["publicado", "published"].includes(String(product.status ?? "").trim().toLowerCase());
+  const canPublish = Boolean(onPublish) && !alreadyPublished;
+  const requestPublicationReview = () => {
+    if (!canPublish || publishing) return;
+    onOpenChange(false);
+    onPublish?.(product);
+  };
   const campaignRelations = [...new Set(product.campaigns ?? [])].map(id => ({
     id, campaign: campaigns.find(campaign => campaign.id === id),
   }));
@@ -231,7 +237,7 @@ export default function ProductDetailDrawer({
                 <strong>Operaciones</strong>
                 {canPublish ? (
                   <button type="button" disabled={publishing} className="wooly-button--primary"
-                    onClick={() => { onOpenChange(false); onPublish?.(product); }}>
+                    onClick={requestPublicationReview}>
                     <Send size={15} aria-hidden="true" />{publishing ? "Preparando publicación…" : "Publicar producto"}
                   </button>
                 ) : <span>{presentation.policy.status === "publicado" ? "Producto publicado" : "Sin acciones disponibles"}</span>}
@@ -366,12 +372,45 @@ export default function ProductDetailDrawer({
             {editBlocked ? blockedAction("Editar merchandising") : sectionEditors?.commercial}
           </div>
           <div {...panelProps("publication")}>
-            <section className="product-detail-drawer__section">
-              <h3>Estado de publicación</h3>
-              <p>{presentation.statusLabel}</p>
-              <h3>Observaciones</h3>
-              {operationalState.observations.length > 0 ? <div className="product-detail-drawer__badges">{operationalState.observations.map(observation => <span key={observation}>{observation}</span>)}</div> : <p>Sin observaciones comerciales.</p>}
-              <p>La publicación conserva el flujo de revisión y autorización existente de CORE.</p>
+            <section className="product-detail-drawer__section product-profile-publication">
+              <div className="product-profile-publication__heading">
+                <h3>Estado de publicación</h3>
+                <span className={`product-detail-drawer__status is-${presentation.policy.status}`}>
+                  <i aria-hidden="true" />{presentation.statusLabel}
+                </span>
+              </div>
+              <div className="product-profile-publication__metrics" aria-label="Estado según catálogo cargado">
+                <div><span><Eye size={14} aria-hidden="true" /> Visibilidad comercial</span><strong>{presentation.policy.isPubliclyVisible ? "Visible según catálogo" : "No visible según catálogo"}</strong></div>
+                <div><span><ShoppingCart size={14} aria-hidden="true" /> Compra</span><strong>{presentation.policy.isPurchasable ? "Disponible" : presentation.policy.isConsultOnly ? "Solo consulta" : "No disponible"}</strong></div>
+              </div>
+              <p>Estado derivado del catálogo cargado; no verifica la disponibilidad del sitio público ni sustituye la revisión de CORE.</p>
+              <section className="product-profile-publication__observations" aria-label="Observaciones del catálogo">
+                <div className="product-profile-publication__heading">
+                  <h3><AlertCircle size={15} aria-hidden="true" /> Observaciones del catálogo</h3>
+                  <span>{operationalState.observations.length}</span>
+                </div>
+                {operationalState.observations.length > 0 ? (
+                  <div className="product-detail-drawer__badges">{operationalState.observations.map(observation => <span key={observation}>{observation}</span>)}</div>
+                ) : <p>Sin observaciones comerciales.</p>}
+                <p>Estos indicadores son informativos. No constituyen una aprobación de publicación.</p>
+              </section>
+              <section className="product-profile-publication__review" aria-label="Revisión oficial de CORE">
+                <h3><ClipboardCheck size={16} aria-hidden="true" /> Revisión oficial de CORE</h3>
+                {alreadyPublished ? (
+                  <p>El catálogo registra este producto como publicado. No se ofrece una segunda publicación desde este perfil.</p>
+                ) : (
+                  <>
+                    <p>Consulta los requisitos, bloqueos y advertencias vigentes en CORE antes de confirmar la publicación.</p>
+                    <ol><li>Consultar requisitos en CORE.</li><li>Revisar advertencias y confirmaciones obligatorias.</li><li>Confirmar la publicación, si CORE la permite.</li></ol>
+                    <div className="product-profile-publication__actions">
+                      <button type="button" className="wooly-button--primary" disabled={!canPublish || publishing} onClick={requestPublicationReview}>
+                        {publishing ? "Revisión en curso…" : <><Send size={15} aria-hidden="true" /> Revisar publicación</>}
+                      </button>
+                      {!canPublish && <span><Lock size={13} aria-hidden="true" /> Revisión no disponible en esta sesión o estado operativo.</span>}
+                    </div>
+                  </>
+                )}
+              </section>
             </section>
           </div>
         </div>

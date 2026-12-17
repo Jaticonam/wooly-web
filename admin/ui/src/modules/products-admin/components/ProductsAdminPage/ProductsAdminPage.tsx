@@ -222,9 +222,10 @@ export default function ProductsAdminPage() {
   };
 
   const publishProduct = async (product: Product) => {
-    if (!canPublish || !brandId || publishing.current ||
-        normalizedStatus(product) === "publicado" ||
-        !products.some(current => current.id === product.id))
+    if (!canPublish || !brandId || publishing.current || bulkPublishing || publicationReview ||
+        ["publicado", "published"].includes(normalizedStatus(product)) ||
+        !products.some(current => current.id === product.id &&
+          !["publicado", "published"].includes(normalizedStatus(current))))
       return;
 
     publishing.current = true;
@@ -727,8 +728,8 @@ export default function ProductsAdminPage() {
               setSelectedProduct(null);
             }
           }}
-          onPublish={canPublish ? publishProduct : undefined}
-          publishing={selectedProduct?.id === publishingProductId}
+          onPublish={canPublish && !bulkPublishing && !publicationReview ? publishProduct : undefined}
+          publishing={!!publishingProductId || bulkPublishing || !!publicationReview}
           editAccess={editAccess}
           sectionEditors={
             editAccess.allowed && canPublish && brandId === PRODUCT_EDIT_TEST_BRAND && selectedProduct ? {

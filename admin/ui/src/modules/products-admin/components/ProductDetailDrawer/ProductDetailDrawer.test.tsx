@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import ProductDetailDrawer from "./ProductDetailDrawer";
@@ -40,18 +40,24 @@ describe("ProductDetailDrawer", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: product.title })).toBeInTheDocument();
     expect(screen.getByText("Disponible · 24")).toBeInTheDocument();
-    expect(screen.getByText("Desde 1 un.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Precios" }));
+    expect(screen.getByText("Desde 1 un.")).toBeVisible();
     expect(screen.getByText("Desde 3 un.")).toBeInTheDocument();
     expect(screen.getByText("Desde 12 un.")).toBeInTheDocument();
     expect(screen.getByText("Desde 100 un.")).toBeInTheDocument();
     expect(screen.queryByText("Desde 50 un.")).not.toBeInTheDocument();
-    expect(screen.getByText("Día del Novio")).toBeInTheDocument();
-    expect(screen.getByText(product.description)).toBeInTheDocument();
-    expect(screen.getByText("Galería registrada.")).toBeInTheDocument();
-    expect(screen.getByText("Sin observaciones comerciales.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Comercial" }));
+    expect(screen.getByText("Día del Novio")).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "General" }));
+    expect(screen.getByText(product.description)).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
+    expect(screen.getByText("Galería registrada.")).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Publicación" }));
+    expect(screen.getByText("Sin observaciones comerciales.")).toBeVisible();
     expect(screen.queryByRole("button", { name: /editar/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/por volumen/i)).not.toBeInTheDocument();
-    expect(screen.getByText("S/ 4.10")).toBeInTheDocument();
+    expect(screen.getByText("Desde S/ 4.10 por volumen")).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Precios" }));
+    expect(screen.getByText("S/ 4.10")).toBeVisible();
     expect(screen.getByText("Operaciones")).toBeInTheDocument();
   });
 
@@ -70,7 +76,7 @@ describe("ProductDetailDrawer", () => {
 
   it("navega imágenes con flechas compactas", () => {
     renderDrawer();
-    expect(screen.queryByRole("button", { name: "Ver imagen principal" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver imagen 1 (principal)" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Imagen siguiente" }));
     fireEvent.click(screen.getByRole("button", { name: "Imagen siguiente" }));
     expect(screen.getByRole("img", { name: product.title })).toHaveAttribute("src", "https://example.com/gallery-03.jpg");
@@ -95,13 +101,71 @@ describe("ProductDetailDrawer", () => {
   it("identifica imagen rota y conserva los datos comerciales", () => {
     renderDrawer();
     fireEvent.error(screen.getByRole("img", { name: product.title }));
-    expect(screen.getByText("La imagen principal no está disponible.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
+    expect(screen.getByText("La imagen principal no está disponible.")).toBeVisible();
     expect(screen.getByRole("img", { name: `Imagen no disponible para ${product.title}` })).toBeInTheDocument();
+  });
+
+  it("mantiene galería real, miniaturas, ampliación y selección al cambiar de pestaña", () => {
+    renderDrawer({ ...product, gallery: product.img + "|" + product.gallery });
+    const gallery = screen.getByRole("group", { name: "Galería del producto" });
+    const thumbnails = within(gallery).getByRole("group", { name: "Miniaturas de la galería" });
+    expect(within(thumbnails).getAllByRole("button")).toHaveLength(3);
+    fireEvent.click(within(thumbnails).getByRole("button", { name: "Ver imagen 3" }));
+    expect(within(gallery).getByRole("img", { name: product.title })).toHaveAttribute("src", "https://example.com/gallery-03.jpg");
+    expect(within(thumbnails).getByRole("button", { name: "Ver imagen 3" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(gallery).getByRole("button", { name: "Ampliar imagen" }));
+    expect(within(gallery).getByRole("button", { name: "Reducir imagen" })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("tab", { name: "Precios" }));
+    expect(gallery).toBeVisible();
+    expect(within(gallery).getByRole("img", { name: product.title })).toHaveAttribute("src", "https://example.com/gallery-03.jpg");
+  });
+
+  it("conserva el formulario al navegar y permite usar teclado", () => {
+    render(<ProductDetailDrawer product={product} campaigns={campaigns} open onOpenChange={vi.fn()}
+      sectionEditors={{ general: <input aria-label="Borrador de nombre" defaultValue="Original" />, prices: <p>Editor de precios autorizado</p> }} />);
+    const input = screen.getByRole("textbox", { name: "Borrador de nombre" });
+    fireEvent.change(input, { target: { value: "Cambio sin guardar" } });
+    const general = screen.getByRole("tab", { name: "General" });
+    general.focus();
+    fireEvent.keyDown(general, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: "Precios" })).toHaveFocus();
+    expect(screen.getByRole("tabpanel", { name: "Precios" })).toBeVisible();
+    expect(screen.getByText("Editor de precios autorizado")).toBeVisible();
+    expect(input).not.toBeVisible();
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Precios" }), { key: "Home" });
+    expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+    expect(input).toBeVisible();
+    expect(input).toHaveValue("Cambio sin guardar");
+  });
+
+  it("distingue una imagen secundaria fallida de la principal", () => {
+    renderDrawer();
+    fireEvent.click(screen.getByRole("button", { name: "Imagen siguiente" }));
+    fireEvent.error(screen.getByRole("img", { name: product.title }));
+    fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
+    expect(screen.getByText("Imagen principal registrada.")).toBeVisible();
+    expect(screen.queryByText("La imagen principal no está disponible.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ver imagen 1 (principal)" }));
+    expect(screen.getByRole("img", { name: product.title })).toHaveAttribute("src", product.img);
+  });
+
+  it("reinicia la sección y la galería al cambiar de producto", () => {
+    const onOpenChange = vi.fn();
+    const { rerender } = render(<ProductDetailDrawer product={product} campaigns={campaigns} open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("button", { name: "Imagen siguiente" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
+    const next = { ...product, id: "another-product", title: "Otro producto", img: "", gallery: "" };
+    rerender(<ProductDetailDrawer product={next} campaigns={campaigns} open onOpenChange={onOpenChange} />);
+    expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("img", { name: "Imagen no disponible para Otro producto" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Miniaturas de la galería" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ampliar imagen" })).not.toBeInTheDocument();
   });
 
   it("no inventa miniaturas, oferta ni precios no registrados", () => {
     renderDrawer({ ...product, gallery: "", price_offer: null, price_3: null, price_12: 0, price_100: null });
-    expect(screen.queryByRole("button", { name: "Ver imagen principal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Miniaturas de la galería" })).not.toBeInTheDocument();
     expect(screen.queryByText("Precio oferta")).not.toBeInTheDocument();
     expect(screen.queryByText("Desde 3 un.")).not.toBeInTheDocument();
     expect(screen.queryByText("Desde 12 un.")).not.toBeInTheDocument();

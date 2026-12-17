@@ -74,6 +74,9 @@ import { PRODUCT_ADMIN_PROTECTED_MODE } from "../../hooks/useAdminProducts";
 
 import "./ProductsAdminPage.css";
 import ProductCommercialEditor from "../ProductDetailDrawer/ProductCommercialEditor";
+import ProductTierPriceEditor from "../ProductDetailDrawer/ProductTierPriceEditor";
+import ProductInventoryEditor from "../ProductDetailDrawer/ProductInventoryEditor";
+import ProductMerchandisingEditor from "../ProductDetailDrawer/ProductMerchandisingEditor";
 import "./ProductExplorerVisualV2.css";
 
 const METRIC_FILTERS = {
@@ -712,19 +715,17 @@ export default function ProductsAdminPage() {
           }}
           onPublish={canPublish ? publishProduct : undefined}
           publishing={selectedProduct?.id === publishingProductId}
-          commercialEditor={
+          sectionEditors={
             import.meta.env.DEV &&
             import.meta.env.VITE_WOOLY_ADMIN_PROTECTED_PRODUCTS === "true" &&
             canPublish &&
             brandId === "9c9db775-ad35-4f39-959c-d9c5ce9a123a" &&
-            selectedProduct ? (
-              <ProductCommercialEditor
-                key={`${brandId}:${selectedProduct.id}`}
-                brandId={brandId}
-                productId={selectedProduct.id}
-                onSaved={reload}
-              />
-            ) : undefined
+            selectedProduct ? {
+              general: <ProductCommercialEditor key={`general:${brandId}:${selectedProduct.id}`} identityOnly brandId={brandId} productId={selectedProduct.id} onSaved={reload} />,
+              prices: <ProductTierPriceEditor key={`prices:${brandId}:${selectedProduct.id}`} brandId={brandId} productId={selectedProduct.id} onSaved={reload} />,
+              inventory: <ProductInventoryEditor key={`inventory:${brandId}:${selectedProduct.id}`} brandId={brandId} productId={selectedProduct.id} onSaved={reload} />,
+              commercial: <ProductMerchandisingEditor key={`commercial:${brandId}:${selectedProduct.id}`} brandId={brandId} productId={selectedProduct.id} onSaved={reload} />,
+            } : undefined
           }
         />
 

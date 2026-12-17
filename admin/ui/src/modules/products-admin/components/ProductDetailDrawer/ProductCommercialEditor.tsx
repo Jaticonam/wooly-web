@@ -35,6 +35,7 @@ interface Props {
   brandId: string;
   productId: string;
   onSaved: () => Promise<void>;
+  identityOnly?: boolean;
 }
 
 function readProduct(value: unknown, productId: string): Detail {
@@ -54,6 +55,7 @@ export default function ProductCommercialEditor({
   brandId,
   productId,
   onSaved,
+  identityOnly = false,
 }: Props) {
   const [original, setOriginal] = useState<Detail | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -304,6 +306,7 @@ export default function ProductCommercialEditor({
           </div>
         </form>
       )}
+      {!identityOnly && <>
       <ProductTierPriceEditor
         brandId={brandId}
         productId={productId}
@@ -319,6 +322,7 @@ export default function ProductCommercialEditor({
         productId={productId}
         onSaved={onSaved}
       />
+      </>}
     </section>
   );
 }

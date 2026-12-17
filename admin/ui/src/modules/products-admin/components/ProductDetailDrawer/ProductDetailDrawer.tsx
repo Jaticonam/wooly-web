@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Images, Package, Tag, Send, Boxes, Megaphone, Upload, Maximize2, Minimize2, Lock, Pencil } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ChevronLeft, ChevronRight, Images, Package, Tag, Send, Boxes, Megaphone, Upload, Maximize2, Minimize2, Lock, Pencil, X } from "lucide-react";
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Campaign, Product } from "@wooly/contracts/types/product";
@@ -52,18 +53,21 @@ export default function ProductDetailDrawer({
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(() => new Set());
   const [expanded, setExpanded] = useState(false);
-  const galleryRef = useRef<HTMLDivElement>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const viewerTrigger = useRef<HTMLButtonElement | null>(null);
   const images = product ? resolveProductProfileMedia(product) : [];
   const mediaSignature = JSON.stringify(images.map(item => [item.key, item.url, item.thumbnailUrl, item.primary]));
 
   useEffect(() => {
     setTab("general");
     setExpanded(false);
+    setViewerOpen(false);
   }, [product?.id, open]);
 
   useEffect(() => {
     setActiveImageIndex(0);
     setFailedImages(new Set());
+    setViewerOpen(false);
   }, [product?.id, mediaSignature, open]);
 
   if (!product) return null;
@@ -144,7 +148,7 @@ export default function ProductDetailDrawer({
 
         <div className="product-detail-drawer__body">
           <section className={`product-detail-drawer__overview${expanded ? " is-expanded" : ""}`} aria-label="Resumen operativo">
-            <div ref={galleryRef} className="product-detail-drawer__gallery" role="group" aria-label="Galería del producto">
+            <div className="product-detail-drawer__gallery" role="group" aria-label="Galería del producto">
               <div className="product-detail-drawer__media">
                 {activeItem && activeImage && !activeFailed ? (
                   <img key={activeItem.key + ":" + activeImage} src={activeImage} alt={activeItem.asset?.altText.trim() || product.title} onError={() => markFailed(activeItem.key)} />
@@ -283,41 +287,52 @@ export default function ProductDetailDrawer({
           </div>
           <div {...panelProps("media")}>
             <section className="product-detail-drawer__section">
-              <div className="product-profile-media__heading"><h3>Activos multimedia</h3><span><Lock size={12} aria-hidden="true" /> Multimedia · Solo lectura</span></div>
-              <div className="product-profile-media__metrics">
-                <div><span>Imágenes registradas</span><strong>{images.length}</strong></div>
-                <div><span>Principal</span><strong>{primaryItem ? "Registrada" : "Sin asignar"}</strong></div>
-                <div><span>Fallos observados</span><strong>{images.filter(item => !item.url || failedImages.has(item.key)).length}</strong></div>
+              <div className="product-profile-media__heading">
+                <h3>Galería de imágenes · {images.length}</h3>
+                <span><Lock size={12} aria-hidden="true" /> Multimedia · Solo lectura</span>
               </div>
-              <p>{primaryItem ? !primaryImage || failedImages.has(primaryItem.key) ? "La imagen principal no está disponible." : "Imagen principal registrada." : "Sin imagen principal."}</p>
-              <p>{images.some(item => !item.primary) ? "Galería registrada." : "Sin galería adicional."}</p>
-              <p>{product.media !== undefined ? "Origen: relaciones multimedia de CORE." : "Origen: campos legacy de catálogo; sin metadatos canónicos."}</p>
-              {images.length > 0 && (
-                <div className="product-profile-media__grid" role="group" aria-label="Imágenes asociadas">
-                  {images.map((item, index) => (
-                    <button key={item.key} type="button" className="product-profile-media__item"
-                      aria-label={`Seleccionar imagen ${index + 1}${item.primary ? " principal" : ""}`}
-                      aria-pressed={selectedIndex === index} onClick={() => setActiveImageIndex(index)}>
-                      <div className="product-profile-media__tile">
-                        {!item.url || failedImages.has(item.key) ? <Images size={20} aria-hidden="true" /> : (
-                          <img key={item.thumbnailUrl ?? item.url} src={item.thumbnailUrl ?? item.url} alt="" loading="lazy" onError={event => {
-                            if (item.thumbnailUrl && event.currentTarget.getAttribute("src") !== item.url) event.currentTarget.src = item.url;
-                            else markFailed(item.key);
-                          }} />
-                        )}
-                      </div>
-                      <div className="product-profile-media__itemData">
-                        <strong>{item.primary ? "Principal" : `Imagen ${index + 1}`}</strong>
-                        <span>{item.asset ? `Posición CORE: ${item.asset.position}` : "Posición de consulta"}</span>
-                        <span>{!item.url || failedImages.has(item.key) ? "Fallo de carga" : item.asset ? `Estado: ${item.asset.assetStatus}` : "Sin metadatos de activo"}</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="product-profile-media__summary">
+                <span>{primaryItem ? !primaryImage || failedImages.has(primaryItem.key) ? "La imagen principal no está disponible." : "Imagen principal registrada." : "Sin imagen principal."}</span>
+                <span>{images.some(item => !item.primary) ? "Galería registrada." : "Sin galería adicional."}</span>
+                {images.some(item => !item.url || failedImages.has(item.key)) && (
+                  <span className="is-warning">{images.filter(item => !item.url || failedImages.has(item.key)).length} imagen(es) con fallo observado</span>
+                )}
+              </div>
+              {images.length > 0 ? (
+                <>
+                  <div className="product-profile-media__grid" role="group" aria-label="Imágenes asociadas">
+                    {images.map((item, index) => (
+                      <button key={item.key} type="button" className="product-profile-media__item"
+                        aria-label={`Ver imagen ${index + 1}${item.primary ? " principal" : ""} en pantalla completa`}
+                        aria-current={selectedIndex === index ? "true" : undefined}
+                        onClick={event => {
+                          viewerTrigger.current = event.currentTarget;
+                          setActiveImageIndex(index);
+                          setViewerOpen(true);
+                        }}>
+                        <div className="product-profile-media__tile">
+                          {!item.url || failedImages.has(item.key) ? <Images size={24} aria-hidden="true" /> : (
+                            <img key={item.thumbnailUrl ?? item.url} src={item.thumbnailUrl ?? item.url} alt="" loading="lazy" onError={event => {
+                              if (item.thumbnailUrl && event.currentTarget.getAttribute("src") !== item.url) event.currentTarget.src = item.url;
+                              else markFailed(item.key);
+                            }} />
+                          )}
+                          <span className="product-profile-media__expandIcon"><Maximize2 size={15} aria-hidden="true" /></span>
+                        </div>
+                        <div className="product-profile-media__itemData">
+                          <strong>{item.primary ? "Principal" : `Imagen ${index + 1}`}</strong>
+                          {!item.url || failedImages.has(item.key) ? <span>Fallo de carga</span> : null}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="product-profile-media__hint">Selecciona una imagen para verla en pantalla completa.</p>
+                </>
+              ) : <p>No hay imágenes registradas para este producto.</p>}
               {activeItem && (
-                <section className="product-profile-media__detail" aria-label="Detalle de imagen seleccionada">
-                  <h3>Imagen seleccionada · {selectedIndex + 1}/{images.length}</h3>
+                <details className="product-profile-media__detail">
+                  <summary>Información técnica · imagen {selectedIndex + 1}/{images.length}</summary>
+                  <p>{product.media !== undefined ? "Origen: relaciones multimedia de CORE." : "Origen: campos legacy de catálogo; sin metadatos canónicos."}</p>
                   <dl className="product-detail-drawer__identity">
                     <div><dt>Relación</dt><dd>{activeItem.primary ? "Principal" : "Galería"}</dd></div>
                     {activeItem.asset ? <>
@@ -329,22 +344,8 @@ export default function ProductDetailDrawer({
                       <div><dt>Texto alternativo</dt><dd>{activeItem.asset.altText || "No informado"}</dd></div>
                     </> : <div><dt>Activo CORE</dt><dd>No informado en contrato legacy</dd></div>}
                   </dl>
-                  <button type="button" className="wooly-button--secondary" disabled={!activeImage || activeFailed}
-                    onClick={() => { setExpanded(value => !value); galleryRef.current?.scrollIntoView?.({ block: "start" }); }}>
-                    {expanded ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
-                    {expanded ? "Reducir vista de galería" : "Ampliar vista de galería"}
-                  </button>
-                </section>
+                </details>
               )}
-              <div className="product-profile-media__operations">
-                <h3>Operaciones multimedia</h3>
-                <div>
-                  {["Asociar imagen", "Definir principal", "Cambiar orden", "Desvincular imagen"].map(label => (
-                    <button key={label} type="button" disabled className="wooly-button--neutral"><Lock size={13} aria-hidden="true" />{label}</button>
-                  ))}
-                </div>
-                <p>Escritura multimedia no habilitada en este perfil. Requiere contrato y autorización específicos de CORE. No se modifican archivos de Media Suite.</p>
-              </div>
             </section>
           </div>
           <div {...panelProps("commercial")}>
@@ -376,6 +377,47 @@ export default function ProductDetailDrawer({
         <footer className="product-detail-drawer__footer">
           <button type="button" className="wooly-button--neutral" onClick={() => onOpenChange(false)}>Cerrar</button>
         </footer>
+        <Dialog.Root open={open && viewerOpen && !!activeItem} onOpenChange={setViewerOpen}>
+          <Dialog.Portal>
+            <Dialog.Overlay className="product-profile-media-viewer__overlay" />
+            <Dialog.Content className="product-profile-media-viewer wooly-product-dialog"
+              onCloseAutoFocus={event => {
+                if (open && viewerTrigger.current?.isConnected) {
+                  event.preventDefault();
+                  viewerTrigger.current.focus();
+                }
+              }}
+              onKeyDown={event => {
+                if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  event.preventDefault();
+                  moveImage(event.key === "ArrowLeft" ? -1 : 1);
+                }
+              }}>
+              <header className="product-profile-media-viewer__header">
+                <div>
+                  <Dialog.Title>Visor de imágenes</Dialog.Title>
+                  <Dialog.Description>{product.title}</Dialog.Description>
+                </div>
+                <Dialog.Close className="product-profile-media-viewer__button" aria-label="Cerrar visor">
+                  <X size={22} aria-hidden="true" />
+                </Dialog.Close>
+              </header>
+              <div className="product-profile-media-viewer__stage">
+                {activeItem && activeImage && !activeFailed ? (
+                  <img key={activeItem.key + ":" + activeImage} src={activeImage}
+                    alt={activeItem.asset?.altText.trim() || product.title} onError={() => markFailed(activeItem.key)} />
+                ) : <div role="img" aria-label="Imagen no disponible"><Images size={36} aria-hidden="true" /><span>Imagen no disponible</span></div>}
+              </div>
+              <footer className="product-profile-media-viewer__controls">
+                <button type="button" className="product-profile-media-viewer__button" aria-label="Anterior en visor"
+                  disabled={images.length < 2} onClick={() => moveImage(-1)}><ChevronLeft size={22} aria-hidden="true" /></button>
+                <span aria-live="polite">{selectedIndex + 1} / {images.length}{activeItem?.primary ? " · Principal" : ""}</span>
+                <button type="button" className="product-profile-media-viewer__button" aria-label="Siguiente en visor"
+                  disabled={images.length < 2} onClick={() => moveImage(1)}><ChevronRight size={22} aria-hidden="true" /></button>
+              </footer>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
       </SheetContent>
     </Sheet>
   );

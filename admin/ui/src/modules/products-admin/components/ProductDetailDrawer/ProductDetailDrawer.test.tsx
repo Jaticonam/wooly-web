@@ -50,13 +50,36 @@ describe("ProductDetailDrawer", () => {
     expect(within(gallery).getByRole("button", { name: "Ver imagen 1 (principal)" }).querySelector("img")).toHaveAttribute("src", primary.thumbnailUrl);
     fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
     const panel = screen.getByRole("tabpanel", { name: "Multimedia" });
-    fireEvent.click(within(panel).getByRole("button", { name: "Seleccionar imagen 2" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Ver imagen 2 en pantalla completa" }));
+    const viewer = screen.getByRole("dialog", { name: "Visor de imágenes" });
+    expect(within(viewer).getByRole("img", { name: "Secundaria canónica" })).toHaveAttribute("src", secondary.url);
+    fireEvent.click(within(viewer).getByRole("button", { name: "Cerrar visor" }));
     expect(within(gallery).getByRole("img", { name: "Secundaria canónica" })).toHaveAttribute("src", secondary.url);
+    fireEvent.click(within(panel).getByText("Información técnica · imagen 2/2"));
     expect(within(panel).getByText("asset-2")).toBeVisible();
     expect(within(panel).getByText("Enlace temporal · DROPBOX")).toBeVisible();
     for (const action of ["Asociar imagen", "Definir principal", "Cambiar orden", "Desvincular imagen"]) {
-      expect(within(panel).getByRole("button", { name: action })).toBeDisabled();
+      expect(within(panel).queryByRole("button", { name: action, hidden: true })).not.toBeInTheDocument();
     }
+  });
+
+  it("abre visor, navega por botones y teclado y vuelve a la selección sin cerrar el perfil", () => {
+    const onOpenChange = vi.fn();
+    render(<ProductDetailDrawer product={product} campaigns={campaigns} open onOpenChange={onOpenChange} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
+    const trigger = screen.getByRole("button", { name: "Ver imagen 1 principal en pantalla completa" });
+    expect(screen.getByText("Información técnica · imagen 1/3").closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(trigger);
+    const viewer = screen.getByRole("dialog", { name: "Visor de imágenes" });
+    expect(within(viewer).getByRole("img", { name: product.title })).toHaveAttribute("src", product.img);
+    fireEvent.click(within(viewer).getByRole("button", { name: "Siguiente en visor" }));
+    expect(within(viewer).getByRole("img", { name: product.title })).toHaveAttribute("src", "https://example.com/gallery.jpg");
+    fireEvent.keyDown(viewer, { key: "ArrowRight" });
+    expect(within(viewer).getByRole("img", { name: product.title })).toHaveAttribute("src", "https://example.com/gallery-03.jpg");
+    fireEvent.click(within(viewer).getByRole("button", { name: "Cerrar visor" }));
+    expect(screen.queryByRole("dialog", { name: "Visor de imágenes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver imagen 3 en pantalla completa" })).toHaveAttribute("aria-current", "true");
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it("no declara principal ni recupera imágenes legacy cuando CORE devuelve media vacío", () => {
@@ -75,7 +98,7 @@ describe("ProductDetailDrawer", () => {
     };
     renderDrawer({ ...product, media: { primary, gallery: [] } });
     fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
-    const image = screen.getByRole("button", { name: "Seleccionar imagen 1 principal" }).querySelector("img")!;
+    const image = screen.getByRole("button", { name: "Ver imagen 1 principal en pantalla completa" }).querySelector("img")!;
     fireEvent.error(image);
     expect(image).toHaveAttribute("src", primary.url);
     expect(screen.getByRole("img", { name: "Canónica" })).toBeVisible();

@@ -324,3 +324,4 @@
   .wooly-create-product .create-product-panel__actions button { min-height:44px; }
   .wooly-create-prices__volume { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+.wooly-create-product__validation { margin:0; padding:7px 10px 7px 25px; list-style:disc; color:var(--wooly-ui-danger-text); background:var(--wooly-ui-danger-bg); border-radius:var(--wooly-ui-radius-sm); font-size:12px; overflow-wrap:anywhere; }

@@ -72,7 +72,6 @@ import { createCatalogWorkspaceHandoff } from "@/modules/catalog-tools/domain/Ca
 
 import CreateProductPanel from "../CreateProductPanel/CreateProductPanel";
 import { jungCoreProtectedProductCreation } from "../../integrations/jungCore/JungCoreProtectedProductCreation";
-import { PRODUCT_ADMIN_PROTECTED_MODE } from "../../hooks/useAdminProducts";
 
 import "./ProductsAdminPage.css";
 import ProductCommercialEditor from "../ProductDetailDrawer/ProductCommercialEditor";
@@ -173,6 +172,7 @@ export default function ProductsAdminPage() {
     refreshing: isRefreshing,
     productAvailable: !!selectedProduct && products.some(product => product.id === selectedProduct.id),
   });
+  const creationBlockers = editAccess.blockers.filter(blocker => blocker !== "PRODUCT");
   const campaigns = useMemo<Campaign[]>(
     () =>
       (auth.configuration?.campaigns ?? []).map((campaign) => {
@@ -472,7 +472,8 @@ export default function ProductsAdminPage() {
             </p>
           </div>
 
-          <CreateProductPanel provider={PRODUCT_ADMIN_PROTECTED_MODE ? jungCoreProtectedProductCreation : undefined} />
+          <CreateProductPanel provider={jungCoreProtectedProductCreation}
+            access={{ allowed: creationBlockers.length === 0, reason: creationBlockers.length ? `Alta restringida a CORE TEST · ${creationBlockers.join(" · ")}` : "" }} />
 
           <div className="products-admin-page__syncActions" role="group" aria-label="Consulta de productos">
             <button

@@ -174,6 +174,32 @@ describe("CreateProductPanel", () => {
     expect(screen.getByRole("button", { name: "Crear producto" })).toBeDisabled();
     expect(screen.queryByText("Producto creado correctamente")).not.toBeInTheDocument();
   });
+  it("deshabilita alta al perder autorización sin descartar datos del formulario", async () => {
+    const core = provider();
+    const { rerender } = render(<CreateProductPanel provider={core} access={{ allowed: true, reason: "" }} />);
+    await fill();
+    rerender(<CreateProductPanel provider={core} access={{ allowed: false, reason: "Sesión restringida" }} />);
+    expect(screen.getByRole("button", { name: "Crear producto" })).toBeDisabled();
+    expect(screen.getByLabelText("Nombre")).toHaveValue("Ramo nuevo");
+    expect(screen.getByText("Sesión restringida")).toBeVisible();
+    expect(core.create).not.toHaveBeenCalled();
+  });
+  it("valida límites y conserva la escritura comercial del código", async () => {
+    const core = provider();
+    render(<CreateProductPanel provider={core} />);
+    await fill();
+    const submit = screen.getByRole("button", { name: "Crear producto" });
+    fireEvent.change(screen.getByLabelText("Código"), { target: { value: "X".repeat(65) } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Código"), { target: { value: "CT-554" } });
+    fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "A" } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: " Ramo   nuevo " } });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await screen.findByText("Producto creado correctamente");
+    expect(core.create).toHaveBeenCalledWith(expect.objectContaining({ code: "CT-554", name: "Ramo nuevo" }));
+  });
   it("requires a base tier before sending quantity prices", async () => {
     const core = provider();
     render(<CreateProductPanel provider={core} />);

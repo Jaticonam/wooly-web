@@ -220,7 +220,7 @@ describe("ProductsAdminPage", () => {
         name: /Ir a Catálogos/,
       }),
     ).toBeDisabled();
-    expect(screen.queryByText("Crear producto")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Crear producto" })).toBeDisabled();
     expect(screen.queryByText("Publicar")).not.toBeInTheDocument();
 
     expect(screen.queryByText("Actualizar datos")).not.toBeInTheDocument();

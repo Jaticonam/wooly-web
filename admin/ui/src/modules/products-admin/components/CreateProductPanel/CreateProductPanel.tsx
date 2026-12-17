@@ -8,6 +8,7 @@ import {
   type ProductCreationOptions,
   type ProductCreationProvider,
 } from "../../integrations/jungCore/JungCoreProductCreation";
+import { normalizeCreationName, validateCreationIdentity } from "../../domain/ProductCreationValidation";
 import "./CreateProductPanel.css";
 
 import {
@@ -18,8 +19,10 @@ import {
 
 export default function CreateProductPanel({
   provider = jungCoreProductCreation,
+  access,
 }: {
   provider?: ProductCreationProvider;
+  access?: { allowed: boolean; reason: string };
 }) {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<ProductCreationOptions | null>(null);
@@ -38,7 +41,11 @@ export default function CreateProductPanel({
   const loadGeneration = useRef(0);
   const [uncertain, setUncertain] = useState(false);
   const dirty = [code, barcode, sunatCode, name, description, categoryId, ...Object.values(prices)].some(value => value.trim() !== "");
-  const validIdentity = !!code.trim() && !!name.trim() && !!options?.categories.some(category => category.id === categoryId);
+  const allowed = access?.allowed ?? true;
+  const identityErrors = validateCreationIdentity({ code, barcode, sunatCode, name, description, categoryId });
+  const validIdentity = !Object.values(identityErrors).some(Boolean) && !!options?.categories.some(category => category.id === categoryId);
+  const identityMessages = Object.entries(identityErrors).filter(([field, message]) => !!message &&
+    ({ code, barcode, sunatCode, name, description, categoryId }[field as keyof typeof identityErrors].length > 0));
   const hasPrices = quantities.some(quantity => !!prices[quantity]?.trim());
   const validPrices = !hasPrices || (
     options?.priceLists.length === 1 && !!prices[1]?.trim() &&
@@ -70,6 +77,7 @@ export default function CreateProductPanel({
   }
 
   function start() {
+    if (!allowed || pending.current) return;
     setCode(""); setBarcode(""); setSunatCode("");
     setName("");
     setDescription("");
@@ -89,10 +97,9 @@ export default function CreateProductPanel({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current || !options || uncertain) return;
+    if (pending.current || !options || uncertain || !allowed) return;
     if (
-      !code.trim() || !name.trim() ||
-      !options.categories.some((category) => category.id === categoryId)
+      !validIdentity
     ) {
       setError("Ingresa un código, un nombre y selecciona una categoría de CORE.");
       return;
@@ -116,15 +123,15 @@ export default function CreateProductPanel({
     setError("");
     try {
       const result = await provider.create({
-        code, barcode, sunatCode,
-        name,
-        description,
+        code: code.trim(), barcode: barcode.trim(), sunatCode: sunatCode.trim(),
+        name: normalizeCreationName(name),
+        description: description.trim(),
         brandId: options.id,
         categoryId,
         ...(tiers.length ? { tiers } : {}),
       });
       if (!result.id?.trim() || result.status !== "DRAFT" || result.brandId !== options.id ||
-          result.categoryId !== categoryId || result.code !== code.trim() || result.name !== name.trim()) {
+          result.categoryId !== categoryId || result.code !== code.trim() || result.name !== normalizeCreationName(name)) {
         setUncertain(true);
         throw new Error("CORE no confirmó la identidad esperada. Verifica el código antes de repetir el alta.");
       }
@@ -132,7 +139,7 @@ export default function CreateProductPanel({
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : "No se pudo crear el producto.";
       // Un error ambiguo posterior al POST no autoriza un segundo envío.
-      if (!/^(CORE rechazó los datos|WOOLY_ADMIN_PRODUCT_CREATE_HTTP_(400|401|403|409|422)(?!\d)|Categoría inválida)/.test(detail)) {
+      if (!/^(ALTA_BLOQUEADA:|CORE rechazó los datos|WOOLY_ADMIN_PRODUCT_CREATE_HTTP_(400|401|403|409|422)(?!\d)|Categoría inválida)/.test(detail)) {
         setUncertain(true);
       }
       setError(detail);
@@ -148,6 +155,8 @@ export default function CreateProductPanel({
         type="button"
         className="products-admin-page__syncButton"
         onClick={start}
+        disabled={!allowed}
+        title={!allowed ? access?.reason : undefined}
         aria-label="+ Crear producto"
       >
         <Plus size={16} aria-hidden="true" /> Crear producto
@@ -187,6 +196,7 @@ export default function CreateProductPanel({
                 </div>
                 <span className="create-product-panel__draft">Borrador</span>
               </div>
+              {!allowed && <p role="alert" className="wooly-create-product__warning">{access?.reason}</p>}
               {loading && (
                 <p role="status" className="create-product-panel__notice">
                   Cargando categorías y configuración de CORE...
@@ -202,13 +212,13 @@ export default function CreateProductPanel({
 
               <fieldset
                 className="create-product-panel__section"
-                disabled={loading || submitting || uncertain || !options}
+                disabled={!allowed || loading || submitting || uncertain || !options}
               >
                 <legend><Package size={15} aria-hidden="true" /> 1. Identificación del producto</legend>
                 <div className="create-product-panel__grid">
                   <div className="create-product-panel__field">
                     <label htmlFor="create-product-code">Código</label>
-                    <input id="create-product-code" required value={code}
+                    <input id="create-product-code" required value={code} aria-invalid={!!code && !!identityErrors.code} aria-describedby="creation-identity-help"
                       placeholder="Ej. OSO20CM"
                       onChange={(event) => setCode(event.target.value)} />
                   </div>
@@ -237,7 +247,9 @@ export default function CreateProductPanel({
                   </div>
 
                 </div>
-                <p className="create-product-panel__sectionHelp">El código es obligatorio. Código de barras y Código SUNAT son opcionales.</p>
+                <p id="creation-identity-help" className="create-product-panel__sectionHelp">El código es obligatorio. Código de barras y Código SUNAT son opcionales.</p>
+                <p className="create-product-panel__sectionHelp">Código: {code.trim().length}/64 · Nombre: {normalizeCreationName(name).length}/160 · Descripción: {description.trim().length}/4000</p>
+                {identityMessages.length > 0 && <ul className="wooly-create-product__validation" aria-live="polite">{identityMessages.map(([field, message]) => <li key={field}>{message}</li>)}</ul>}
                 {options && !options.categories.length && (
                   <p role="status">
                     CORE no tiene categorías activas disponibles para esta marca.
@@ -247,7 +259,7 @@ export default function CreateProductPanel({
 
               <fieldset
                 className="create-product-panel__section"
-                disabled={loading || submitting || uncertain || !options || options.priceLists.length !== 1}
+                disabled={!allowed || loading || submitting || uncertain || !options || options.priceLists.length !== 1}
               >
                 <legend><Tag size={15} aria-hidden="true" /> 2. Precios comerciales</legend>
                 {options?.priceLists.length === 1 ? (
@@ -291,7 +303,7 @@ export default function CreateProductPanel({
                 <button
                   type="submit"
                   className="wooly-button--primary"
-                  disabled={loading || submitting || uncertain || !options?.categories.length || !validIdentity}
+                  disabled={!allowed || loading || submitting || uncertain || !options?.categories.length || !validIdentity}
                 >
                   {submitting ? "Creando producto..." : "Crear producto"}
                 </button>

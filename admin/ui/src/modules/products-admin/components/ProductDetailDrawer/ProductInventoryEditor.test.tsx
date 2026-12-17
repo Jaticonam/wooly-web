@@ -116,7 +116,7 @@ function changeOverride(value: string) {
 
 function changeStock(value: string) {
   fireEvent.change(screen.getByLabelText(
-    "Existencias fisicas",
+    "Existencias físicas",
   ), { target: { value } });
 }
 
@@ -125,7 +125,7 @@ describe("ProductInventoryEditor", () => {
     await openEditor();
 
     expect(screen.getByLabelText(
-      "Existencias fisicas",
+      "Existencias físicas",
     )).toHaveValue(null);
 
     expect(screen.getByRole("button", {
@@ -228,6 +228,67 @@ describe("ProductInventoryEditor", () => {
 
     expect(stock).not.toHaveBeenCalled();
     expect(policy).not.toHaveBeenCalled();
+  });
+
+  it("diferencia saldo confirmado y estimación, sin modificar reservas", async () => {
+    detail.mockResolvedValue(response(true, null, [balance()]));
+    await openEditor();
+    expect(screen.getByText("Saldo confirmado")).toBeVisible();
+    expect(screen.getByText("8", { exact: true })).toBeVisible();
+    changeStock("15");
+    expect(screen.getByText("13", { exact: true })).toBeVisible();
+    expect(screen.getByText("8", { exact: true })).toBeVisible();
+    expect(screen.getByText(/Pendiente de guardar y confirmar/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Descartar cambios" }));
+    expect(screen.getByLabelText("Existencias físicas")).toHaveValue(10);
+    expect(screen.queryByText(/Pendiente de guardar y confirmar/)).not.toBeInTheDocument();
+    expect(stock).not.toHaveBeenCalled();
+    expect(policy).not.toHaveBeenCalled();
+  });
+
+  it("bloquea saldo vacío, fraccionario y menor a reservas, incluso si cambia la política", async () => {
+    detail.mockResolvedValue(response(true, null, [balance()]));
+    await openEditor();
+    changeOverride("PREORDER");
+    const input = screen.getByLabelText("Existencias físicas");
+    const button = screen.getByRole("button", { name: "Guardar inventario" });
+    for (const value of ["", "1.5", "1", "2147483648"]) {
+      changeStock(value);
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(button).toBeDisabled();
+    }
+    changeStock("2");
+    expect(button).toBeEnabled();
+    expect(stock).not.toHaveBeenCalled();
+    expect(policy).not.toHaveBeenCalled();
+  });
+
+  it("expone seguimiento y bloquea disponibilidad incompatible", async () => {
+    detail.mockResolvedValue(response(true, null, [balance()]));
+    await openEditor();
+    fireEvent.change(screen.getByLabelText("Seguimiento de inventario"), { target: { value: "false" } });
+    changeOverride("PREORDER");
+    expect(screen.getByRole("button", { name: "Guardar inventario" })).toBeDisabled();
+    expect(screen.getByText(/Activa o define el seguimiento/)).toBeVisible();
+    expect(policy).not.toHaveBeenCalled();
+  });
+
+  it("mantiene selección de almacén bloqueada con cambios físicos pendientes", async () => {
+    config.mockResolvedValue({ success: true, data: { brandId: "brand-test", inventoryLocations: [
+      location, { ...location, id: "secondary", code: "SECOND", name: "Secundario", countsForPublicCatalog: false },
+    ] } } as unknown as Awaited<ReturnType<typeof loadBrandAdminConfiguration>>);
+    detail.mockResolvedValue(response(true, null, [balance()]));
+    await openEditor();
+    const warehouse = screen.getByLabelText("Almacén");
+    fireEvent.change(warehouse, { target: { value: location.id } });
+    changeStock("12");
+    expect(warehouse).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Descartar cambios" }));
+    expect(warehouse).toBeEnabled();
+    fireEvent.change(warehouse, { target: { value: "secondary" } });
+    expect(screen.getByLabelText("Existencias físicas")).toHaveValue(null);
+    expect(screen.getByText("Fuera del catálogo público")).toBeVisible();
+    expect(stock).not.toHaveBeenCalled();
   });
 
   it("bloquea una politica desactualizada antes de escribir", async () => {

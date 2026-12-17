@@ -6,6 +6,7 @@ import {
   type FormEvent,
 } from "react";
 import { z } from "zod";
+import { Warehouse, Lock, Save, RotateCcw, RefreshCw } from "lucide-react";
 
 import {
   loadAdminProductDetail,
@@ -163,8 +164,9 @@ export default function ProductInventoryEditor({
 
   const stockDirty = Boolean(
     location &&
-    quantity.trim() !== "" &&
-    (!balance || Number(quantity) !== balance.onHand),
+    (balance
+      ? !/^\d+$/.test(quantity.trim()) || Number(quantity) !== balance.onHand
+      : quantity.trim() !== ""),
   );
 
   const requestedOverride = override === "AUTO"
@@ -186,6 +188,18 @@ export default function ProductInventoryEditor({
   );
 
   const dirty = stockDirty || policyDirty;
+  const proposedStock = Number(quantity);
+  const stockValid = !stockDirty || (
+    /^\d+$/.test(quantity.trim()) &&
+    Number.isInteger(proposedStock) &&
+    proposedStock >= (balance?.reserved ?? 0) &&
+    proposedStock <= 2147483647
+  );
+  const policyValid = !(policyDirty && requestedTracked === null) &&
+    !(requestedTracked === false && requestedOverride !== null);
+  const canSave = dirty && stockValid && policyValid && !busy && !needsReload;
+  const projectedAvailable = stockDirty && stockValid
+    ? Math.max(0, proposedStock - (balance?.reserved ?? 0)) : null;
 
   const applySession = useCallback((
     next: Session,
@@ -420,12 +434,13 @@ export default function ProductInventoryEditor({
 
   return (
     <section
-      className="create-product-panel"
+      className="create-product-panel product-inventory-editor"
       aria-label="Inventario"
+      aria-busy={busy}
     >
-      <h3>Inventario</h3>
+      <div className="product-inventory-editor__heading"><h3>Gestión de inventario</h3><span>CORE TEST</span></div>
 
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="create-product-panel__error">{error}</p>}
       {message && <p role="status">{message}</p>}
 
       {busy && !session && <p>Cargando inventario...</p>}
@@ -436,7 +451,7 @@ export default function ProductInventoryEditor({
           disabled={busy}
           onClick={() => void reload()}
         >
-          Recargar inventario
+          <RefreshCw size={15} aria-hidden="true" /> Recargar inventario
         </button>
       )}
 
@@ -456,58 +471,53 @@ export default function ProductInventoryEditor({
               <p>No existen almacenes activos en CORE.</p>
             )}
 
-            <div className="create-product-panel__grid">
-              {session.locations.length > 1 && (
+            <div className="product-inventory-editor__location">
+              <Warehouse size={17} aria-hidden="true" />
+              {session.locations.length > 1 ? (
                 <label className="create-product-panel__field">
-                  Almacen
-                  <select
-                    value={locationId}
-                    disabled={stockDirty}
-                    onChange={event => selectLocation(event.target.value)}
-                  >
-                    <option value="">Seleccionar almacen</option>
+                  Almacén
+                  <select value={locationId} disabled={stockDirty}
+                    onChange={event => selectLocation(event.target.value)}>
+                    <option value="">Seleccionar almacén</option>
                     {session.locations.map(item => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
+                      <option key={item.id} value={item.id}>{item.name}</option>
                     ))}
                   </select>
                 </label>
-              )}
-
-              {location && (
-                <>
-                  {session.locations.length === 1 && (
-                    <div>
-                      <strong>Almacen: </strong>
-                      {location.name}
-                    </div>
-                  )}
-
-                  <label className="create-product-panel__field">
-                    Existencias fisicas
-                    <input
-                      type="number"
-                      min={balance?.reserved ?? 0}
-                      max={2147483647}
-                      step={1}
-                      value={quantity}
-                      onChange={event => setQuantity(event.target.value)}
-                    />
-                  </label>
-
-                  <div>
-                    <strong>Reservadas: </strong>
-                    {balance ? balance.reserved : "Sin saldo"}
-                  </div>
-
-                  <div>
-                    <strong>Disponibles en CORE: </strong>
-                    {balance ? balance.available : "Sin saldo"}
-                  </div>
-                </>
-              )}
+              ) : <div><strong>{location?.name ?? "Sin almacén activo"}</strong>{location && <p>{location.code}</p>}</div>}
+              {location && <span>{location.countsForPublicCatalog ? "Incluido en catálogo público" : "Fuera del catálogo público"}</span>}
             </div>
+            {stockDirty && session.locations.length > 1 && <p className="product-inventory-editor__hint">Guarda o descarta las existencias antes de cambiar de almacén.</p>}
+            {!location && session.locations.length > 1 && <p>Selecciona un almacén para consultar sus existencias.</p>}
+            {location && (
+              <div className="product-inventory-editor__balances">
+                <div className="product-inventory-editor__balance is-physical">
+                  <label className="create-product-panel__field">
+                    Existencias físicas
+                    <input type="number" inputMode="numeric"
+                      min={balance?.reserved ?? 0} max={2147483647} step={1}
+                      value={quantity}
+                      aria-invalid={!stockValid}
+                      onChange={event => setQuantity(event.target.value)} />
+                  </label>
+                  <p className={!stockValid ? "is-invalid" : undefined}>
+                    {!stockValid ? "Cantidad entera, no inferior a las reservas." : stockDirty
+                      ? `Anterior: ${balance ? balance.onHand : "Sin saldo"}` : balance ? "Saldo registrado" : "Sin saldo registrado"}
+                  </p>
+                </div>
+                <div className="product-inventory-editor__balance">
+                  <span>Reservadas <Lock size={12} aria-hidden="true" /></span>
+                  <strong>{balance ? balance.reserved : "Sin saldo"}</strong>
+                  <p>Solo lectura</p>
+                </div>
+                <div className="product-inventory-editor__balance is-available">
+                  <span>Disponibles en CORE</span>
+                  <strong>{balance ? balance.available : "Sin saldo"}</strong>
+                  <p>{balance ? "Saldo confirmado" : "No informado"}</p>
+                </div>
+              </div>
+            )}
+            {projectedAvailable !== null && <p className="product-inventory-editor__projection">Disponible estimado: <strong>{projectedAvailable}</strong> · Pendiente de guardar y confirmar en CORE.</p>}
 
             {location && !balance && (
               <p>Este almacen aun no tiene saldo registrado.</p>
@@ -519,7 +529,7 @@ export default function ProductInventoryEditor({
 
             {session.inventory.tracked === null && stockDirty && (
               <p>Al registrar existencias se activara el seguimiento,
-                salvo que lo desactives en la configuracion avanzada.</p>
+                salvo que lo desactives en Seguimiento de inventario.</p>
             )}
           </fieldset>
 
@@ -527,23 +537,22 @@ export default function ProductInventoryEditor({
             className="create-product-panel__section"
             disabled={busy || needsReload}
           >
+            <legend>Política comercial</legend>
+            <div className="product-inventory-editor__policy">
             <label className="create-product-panel__field">
               Disponibilidad comercial
               <select
                 value={override}
                 onChange={event => setOverride(event.target.value)}
               >
-                <option value="AUTO">Automatica</option>
+                <option value="AUTO">Automática</option>
                 <option value="PREORDER">Preventa</option>
-                <option value="COMING_SOON">Proximamente</option>
+                <option value="COMING_SOON">Próximamente</option>
                 <option value="OUT_OF_STOCK">Agotado</option>
               </select>
             </label>
 
-            <details>
-              <summary>Configuracion avanzada</summary>
-
-              <label className="create-product-panel__field">
+            <label className="create-product-panel__field">
                 Seguimiento de inventario
                 <select
                   value={tracked}
@@ -554,10 +563,13 @@ export default function ProductInventoryEditor({
                   <option value="false">Inactivo</option>
                 </select>
               </label>
-            </details>
+            </div>
+            {!policyValid && <p className="product-inventory-editor__hint is-invalid">Activa o define el seguimiento para la disponibilidad seleccionada.</p>}
+            <p className="product-inventory-editor__hint">La disponibilidad automática se determina en CORE. No altera por sí sola el saldo físico.</p>
           </fieldset>
 
           <div className="create-product-panel__actions">
+            <span className="create-product-panel__actionsNote">{needsReload ? "Recarga requerida · CORE TEST" : busy ? "Procesando · CORE TEST" : dirty ? "Cambios sin guardar · CORE TEST" : "Sin cambios · CORE TEST"}</span>
             {dirty && !needsReload && (
               <button
                 type="button"
@@ -568,14 +580,15 @@ export default function ProductInventoryEditor({
                   setMessage("");
                 }}
               >
-                Descartar cambios
+                <RotateCcw size={15} aria-hidden="true" /> Descartar cambios
               </button>
             )}
 
             <button
               type="submit"
-              disabled={busy || needsReload || !dirty}
+              disabled={!canSave}
             >
+              <Save size={15} aria-hidden="true" />
               {busy ? "Guardando inventario..." : "Guardar inventario"}
             </button>
           </div>

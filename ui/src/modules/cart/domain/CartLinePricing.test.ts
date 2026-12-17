@@ -271,3 +271,9 @@ describe(
     );
   },
 );
+
+
+it("calcula el subtotal de 6u y conserva la precedencia de la oferta", () => {
+  expect(getCartLinePricing(createItem({qty:6,price_6:8.5}))).toEqual({quantity:6,unitPrice:8.5,subtotal:51});
+  expect(getCartLinePricing(createItem({qty:6,price_6:8.5,price_offer:7}))).toEqual({quantity:6,unitPrice:7,subtotal:42});
+});

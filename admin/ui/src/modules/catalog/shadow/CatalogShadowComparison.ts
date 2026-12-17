@@ -91,6 +91,9 @@ export interface CatalogShadowProduct {
   price_3:
     number | null;
 
+  price_6:
+    number | null;
+
   price_12:
     number | null;
 
@@ -288,6 +291,9 @@ function normalizeProduct(
       normalizeNullableNumber(
         product.price_3,
       ),
+
+    price_6:
+      normalizeNullableNumber(product.price_6),
 
     price_12:
       normalizeNullableNumber(

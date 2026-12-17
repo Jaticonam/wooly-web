@@ -584,10 +584,10 @@ describe(
                         },
                         {
                           id:
-                            "price-6",
+                            "price-24",
 
                           minimumQuantity:
-                            6,
+                            24,
 
                           unitPrice:
                             8,

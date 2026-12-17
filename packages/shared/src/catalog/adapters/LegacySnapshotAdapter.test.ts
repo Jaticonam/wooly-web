@@ -404,8 +404,8 @@ describe(
                   unitPrice: 10,
                 },
                 {
-                  id: "price-6",
-                  minimumQuantity: 6,
+                  id: "price-24",
+                  minimumQuantity: 24,
                   unitPrice: 8,
                 },
               ],
@@ -439,7 +439,7 @@ describe(
 
             volumePrice:
               expect.objectContaining({
-                minimumQuantity: 6,
+                minimumQuantity: 24,
                 unitPrice: 8,
               }),
           }),

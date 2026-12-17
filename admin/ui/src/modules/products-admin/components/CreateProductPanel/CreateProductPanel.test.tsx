@@ -135,12 +135,13 @@ describe("CreateProductPanel", () => {
     await screen.findByText("CT-554");
     expect(core.create.mock.calls[0][0]).not.toHaveProperty("tiers");
   });
-  it("agrupa la escala unitaria, conserva las cuatro mayoristas y permite cancelar sin escribir", async () => {
+  it("agrupa la escala unitaria, conserva las cinco mayoristas y permite cancelar sin escribir", async () => {
     const core = provider();
     render(<CreateProductPanel provider={core} />);
     await fill();
     expect(screen.getByLabelText("1 unidad").closest(".wooly-create-prices__unit")).not.toBeNull();
     expect(screen.getByLabelText("3 unidades").closest(".wooly-create-prices__volume")).not.toBeNull();
+    expect(screen.getByLabelText("6 unidades").closest(".wooly-create-prices__volume")).not.toBeNull();
     expect(screen.getByText(/Oferta: no se registra durante el alta/)).toBeVisible();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     try {
@@ -213,4 +214,16 @@ describe("CreateProductPanel", () => {
     );
     expect(core.create).not.toHaveBeenCalled();
   });
+});
+
+
+it("envía 6u solo cuando el importe se registra expresamente", async () => {
+  const core = provider();
+  render(<CreateProductPanel provider={core} />);
+  await fill();
+  fireEvent.change(screen.getByLabelText("1 unidad"), { target: { value: "10" } });
+  fireEvent.change(screen.getByLabelText("6 unidades"), { target: { value: "8.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "Crear producto" }));
+  await screen.findByText("Producto creado correctamente");
+  expect(core.create).toHaveBeenCalledWith(expect.objectContaining({ tiers: [{minimumQuantity:1,unitPrice:10},{minimumQuantity:6,unitPrice:8.5}] }));
 });

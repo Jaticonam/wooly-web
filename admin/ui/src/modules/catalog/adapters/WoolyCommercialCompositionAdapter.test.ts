@@ -20,6 +20,7 @@ const products: Product[] = [
     category: "flores",
     price_1: 12,
     price_3: 10,
+    price_6: 9,
     stock: 8,
     img: "https://media.example/FLOR-001_01.jpg",
     gallery: "https://media.example/FLOR-001_02.jpg|https://media.example/FLOR-001_03.jpg",
@@ -75,6 +76,7 @@ describe("WoolyCommercialCompositionAdapter", () => {
       availability: "in_stock",
       attributes: {
         price_3: 10,
+    price_6: 9,
         campaignIds: ["dia-madre"],
       },
       media: {

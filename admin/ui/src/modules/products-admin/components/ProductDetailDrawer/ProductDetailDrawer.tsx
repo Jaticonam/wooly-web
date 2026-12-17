@@ -10,6 +10,7 @@ import { resolveProductAdminOperationalState } from "@/modules/products-admin/do
 
 import { PRODUCT_EDIT_BLOCK_LABELS, type ProductEditAccess } from "../../domain/ProductEditAccess";
 import { resolveProductProfileMedia } from "../../domain/ProductProfileMedia";
+import { VOLUME_PRICES } from "@wooly/contracts/domain/volumePricing/VolumePricingConfig";
 import { ProfileEditorProvider, useProfileCoordinator } from "./ProfileEditorCoordinator";
 import "./ProductDetailDrawer.css";
 
@@ -35,9 +36,7 @@ interface ProductDetailDrawerProps {
   sectionEditors?: Partial<Record<"general" | "prices" | "inventory" | "commercial", ReactNode>>;
 }
 
-const PRICE_TIERS = [
-  [1, "price_1"], [3, "price_3"], [12, "price_12"], [50, "price_50"], [100, "price_100"],
-] as const;
+const PRICE_TIERS = VOLUME_PRICES.map(tier => ({ quantity: tier.qty, field: tier.key }));
 
 const formatMoney = (value: number) => new Intl.NumberFormat("es-PE", {
   style: "currency", currency: "PEN", minimumFractionDigits: 2,
@@ -108,8 +107,8 @@ function ProductDetailDrawerContent({
     id, campaign: campaigns.find(campaign => campaign.id === id),
   }));
   const priceTiers = PRICE_TIERS
-    .map(([quantity, field]) => ({ quantity, price: product[field] }))
-    .filter((tier): tier is { quantity: typeof PRICE_TIERS[number][0]; price: number } => isValidPrice(tier.price));
+    .map(({quantity, field}) => ({ quantity, price: product[field] }))
+    .filter((tier): tier is { quantity: typeof VOLUME_PRICES[number]["qty"]; price: number } => isValidPrice(tier.price));
 
   const unitTier = priceTiers.find(tier => tier.quantity === 1);
   const volumeTiers = priceTiers.filter(tier => tier.quantity !== 1);

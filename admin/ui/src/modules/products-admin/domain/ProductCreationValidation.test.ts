@@ -13,7 +13,7 @@ describe("ProductCreationValidation", () => {
   });
   it("valida escalas sin duplicar ni crear importes inexistentes", () => {
     expect(validCreationTiers(undefined)).toBe(true);
-    expect(validCreationTiers([{ minimumQuantity:1, unitPrice:5.55 }])).toBe(true);
+    expect(validCreationTiers([{ minimumQuantity:1, unitPrice:5.55 }, { minimumQuantity:6, unitPrice:4.75 }])).toBe(true);
     for (const tiers of [[{minimumQuantity:3,unitPrice:5}], [{minimumQuantity:1,unitPrice:5.555}], [{minimumQuantity:1,unitPrice:5},{minimumQuantity:1,unitPrice:4}], [{minimumQuantity:1,unitPrice:5},{minimumQuantity:2,unitPrice:4}]]) expect(validCreationTiers(tiers)).toBe(false);
   });
 });

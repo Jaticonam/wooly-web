@@ -139,6 +139,9 @@ export function normalizeProduct(
     price_3:
       parseNumber(row.price_3),
 
+    price_6:
+      parseNumber(row.price_6),
+
     price_12:
       parseNumber(row.price_12),
 
@@ -203,6 +206,7 @@ export function normalizeProductTransport(
     ...product,
     price_1: transport.numeric.price_1.value ?? 0,
     price_3: transport.numeric.price_3.value,
+    price_6: transport.numeric.price_6.value,
     price_12: transport.numeric.price_12.value,
     price_50: transport.numeric.price_50.value,
     price_100: transport.numeric.price_100.value,

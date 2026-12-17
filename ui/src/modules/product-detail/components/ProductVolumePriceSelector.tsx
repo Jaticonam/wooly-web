@@ -109,7 +109,7 @@ export function ProductVolumePriceSelector({
           ? "grid-cols-3"
           : availableTiers.length === 4
             ? "grid-cols-2 sm:grid-cols-4"
-            : "grid-cols-3 sm:grid-cols-5";
+            : availableTiers.length === 5 ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-3 sm:grid-cols-6";
 
   return (
     <div>

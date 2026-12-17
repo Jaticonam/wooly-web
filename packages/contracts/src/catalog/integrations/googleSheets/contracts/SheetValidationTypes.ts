@@ -68,6 +68,7 @@ export interface SheetProductTransport {
     Record<
       | "price_1"
       | "price_3"
+      | "price_6"
       | "price_12"
       | "price_50"
       | "price_100"

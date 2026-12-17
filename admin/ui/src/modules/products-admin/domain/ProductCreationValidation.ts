@@ -1,6 +1,7 @@
 /** Reglas de identidad del alta protegida, alineadas a ProductCatalogAdminValidation de CORE.
  * La autorización y unicidad definitivas permanecen en CORE.
  */
+import { VOLUME_PRICES } from "@wooly/contracts/domain/volumePricing/VolumePricingConfig";
 import type { CreateCanonicalProductInput } from "../integrations/jungCore/JungCoreProductCreation";
 export const normalizeCreationName = (value: string) => value.trim().replace(/\s+/g, " ");
 const hasControl = (value: string) => /[\u0000-\u001f\u007f-\u009f]/.test(value);
@@ -21,7 +22,7 @@ export function validCreationTiers(tiers: CreateCanonicalProductInput["tiers"]) 
   if (!tiers?.length) return true;
   const ids = tiers.map(tier => tier.minimumQuantity);
   return ids.includes(1) && new Set(ids).size === ids.length &&
-    tiers.every(tier => [1,3,12,50,100].includes(tier.minimumQuantity) &&
+    tiers.every(tier => VOLUME_PRICES.some(definition => definition.qty === tier.minimumQuantity) &&
       Number.isFinite(tier.unitPrice) && tier.unitPrice > 0 && tier.unitPrice <= 9999999999.99 &&
       /^\d+(?:\.\d{1,2})?$/.test(String(tier.unitPrice)));
 }

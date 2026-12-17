@@ -151,6 +151,10 @@ const PDF_TIER_PRESENTATION:
       kind: "price3",
       label: "Por Mayor (3u) a",
     },
+    6: {
+      kind: "price6",
+      label: "Por media docena (6u) a",
+    },
     12: {
       kind: "price12",
       label: "Por Docena (12u) a",

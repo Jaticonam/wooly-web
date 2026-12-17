@@ -178,13 +178,13 @@ describe("ProductDetailDrawer", () => {
     expect(document.querySelector("del")).toBeNull();
   });
 
-  it("muestra las cinco escalas y la oferta simultáneamente en el resumen", () => {
-    renderDrawer({ ...product, price_50: 4.4, price_offer: 4.5 });
+  it("muestra las seis escalas y la oferta simultáneamente en el resumen", () => {
+    renderDrawer({ ...product, price_6: 4.9, price_50: 4.4, price_offer: 4.5 });
     const summary = screen.getByRole("region", { name: "Precios comerciales del resumen" });
     const cards = [...summary.querySelectorAll(".product-detail-drawer__quickPrice")];
-    expect(cards).toHaveLength(6);
+    expect(cards).toHaveLength(7);
     expect(cards.map(card => card.textContent?.replace(/\s/g, " ").trim())).toEqual([
-      "1 unidadS/ 5.50", "Precio ofertaS/ 4.50Descuento del 18.2%", "3 unidadesS/ 5.00",
+      "1 unidadS/ 5.50", "Precio ofertaS/ 4.50Descuento del 18.2%", "3 unidadesS/ 5.00", "6 unidadesS/ 4.90",
       "12 unidadesS/ 4.70", "50 unidadesS/ 4.40", "100 unidadesS/ 4.10",
     ]);
     expect(cards[0]).toHaveClass("is-unit");

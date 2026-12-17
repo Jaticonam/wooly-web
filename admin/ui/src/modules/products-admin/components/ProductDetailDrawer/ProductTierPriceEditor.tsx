@@ -321,7 +321,7 @@ export default function ProductTierPriceEditor({
 
             <div className="product-tier-editor__context">
               <strong>{snapshot.priceList.name}</strong>
-              <span>{snapshot.priceList.currency} · {snapshot.tiers.length}/5 escalas registradas</span>
+              <span>{snapshot.priceList.currency} · {snapshot.tiers.length}/{quantities.length} escalas registradas</span>
             </div>
 
             <div className="product-tier-editor__grid is-priority">

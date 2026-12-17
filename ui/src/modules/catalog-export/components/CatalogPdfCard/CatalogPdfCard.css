@@ -276,6 +276,12 @@
   font-size: 1.28rem;
 }
 
+.catalog-pdf-card__tier--price6 {
+  border-color: #9ed5df;
+  background: #e9f7fa;
+  color: #07667d;
+}
+
 .catalog-pdf-card__tier--price12 {
   border-color: #f286be;
   background: #fff0f5;

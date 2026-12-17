@@ -47,7 +47,7 @@ describe(
   "configuración de Volume Pricing",
   () => {
     it(
-      "mantiene las cinco escalas comerciales oficiales",
+      "mantiene las seis escalas comerciales oficiales",
       () => {
         expect(
           SHARED_VOLUME_PRICES,
@@ -65,6 +65,12 @@ describe(
             label: "3u",
             className:
               "volume-price-3",
+          },
+          {
+            qty: 6,
+            key: "price_6",
+            label: "6u",
+            className: "volume-price-6",
           },
           {
             qty: 12,
@@ -92,7 +98,7 @@ describe(
     );
 
     it(
-      "deriva las cuatro escalas de descuento desde la configuración oficial",
+      "deriva las cinco escalas de descuento desde la configuración oficial",
       () => {
         expect(
           SHARED_DISCOUNT_VOLUME_PRICES,
@@ -613,3 +619,16 @@ describe(
     );
   },
 );
+
+
+describe("Escala oficial 6u", () => {
+  it("aplica 6u desde seis hasta once, sin inferir importes ausentes", () => {
+    const p = createProduct({ price_6: 8.5 });
+    expect([5,6,11,12].map(q => getSharedVolumeUnitPrice(p,q))).toEqual([9,8.5,8.5,8]);
+    expect(getSharedNextVolumePrice(p,3)).toMatchObject({ qty: 6, unitPrice: 8.5 });
+    expect(getSharedActiveVolumePriceQty(p,11)).toBe(6);
+    expect(getSharedAvailableVolumePrices(p).map(t => t.qty)).toContain(6);
+    expect(getSharedVolumeUnitPrice(createProduct(),6)).toBe(9);
+    expect(getSharedVolumeUnitPrice(createProduct({ price_6: 8.5, price_offer: 7 }),6)).toBe(7);
+  });
+});

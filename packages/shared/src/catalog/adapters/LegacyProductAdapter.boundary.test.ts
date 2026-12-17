@@ -138,14 +138,15 @@ describe("LegacyProductAdapter boundary", () => {
     expect(result.product).toMatchObject({
       price_1: 10,
       price_3: 9,
+      price_6: 8.5,
       price_12: 8,
       price_50: 7,
       price_100: 6,
     });
     expect(result.unsupportedVolumePrices.map((tier) => tier.minimumQuantity))
-      .toEqual([6, 24]);
+      .toEqual([24]);
     expect(result.issues.filter((issue) =>
-      issue.code === "UNSUPPORTED_VOLUME_TIER")).toHaveLength(2);
+      issue.code === "UNSUPPORTED_VOLUME_TIER")).toHaveLength(1);
   });
 
   it("diagnostica precio base default y oferta descartada", () => {

@@ -27,6 +27,7 @@ export function resolveProductAdminPresentation(
   const policy = operationalState.policy;
   const volumePrices = [
     product.price_3,
+    product.price_6,
     product.price_12,
     product.price_50,
     product.price_100,
@@ -40,6 +41,7 @@ export function resolveProductAdminPresentation(
       ? formatMoney(product.price_offer) : null,
     volumeTiers: [
       { quantity: 3, price: product.price_3 },
+      { quantity: 6, price: product.price_6 },
       { quantity: 12, price: product.price_12 },
     ].flatMap(({ quantity, price }) => isPositivePrice(price)
       ? [{ quantity, priceLabel: formatMoney(price) }] : []),

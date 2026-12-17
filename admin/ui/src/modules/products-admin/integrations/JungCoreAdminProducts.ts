@@ -73,6 +73,7 @@ export function mapAdminProduct(
     category: raw.category?.slug ?? "",
     price_1: tiers.get(1) ?? 0,
     price_3: tiers.get(3),
+    price_6: tiers.get(6),
     price_12: tiers.get(12),
     price_50: tiers.get(50),
     price_100: tiers.get(100),

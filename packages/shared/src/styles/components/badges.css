@@ -41,6 +41,12 @@
   }
 
   .tier-12,
+.volume-price-6 {
+  border-color: #9ed5df;
+  background: #e9f7fa;
+  color: #07667d;
+}
+
 .volume-price-12 {
     --tier-color: #e85ca7;
   }

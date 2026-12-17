@@ -6,6 +6,7 @@ import {
 const TIER_LABELS = {
   price_1: "Unidad",
   price_3: "Por Mayor",
+  price_6: "Media docena",
   price_12: "Por Docena",
   price_50: "Medio ciento",
   price_100: "Por Caja",
@@ -66,7 +67,7 @@ export function ProductVolumePriceBadges({
 
           if (
             onSelectQuantity &&
-            (tier.qty === 3 || tier.qty === 12)
+            (tier.qty === 3 || tier.qty === 6 || tier.qty === 12)
           ) {
             return (
               <button

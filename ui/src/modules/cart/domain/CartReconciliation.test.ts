@@ -265,3 +265,10 @@ describe(
     );
   },
 );
+
+
+it("actualiza 6u sin perder la cantidad ni la nota del carrito", async () => {
+  const result = await reconcileCartWithProvider([item({qty:6,price_6:9})],provider([product({price_6:8.5})]));
+  expect(result).toMatchObject({ok:true,items:[{qty:6,note:"Nota",price_6:8.5}]});
+  expect(result.ok && result.changes.map(c=>c.code)).toContain("PRICE_CHANGED");
+});

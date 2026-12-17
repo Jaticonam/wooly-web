@@ -16,6 +16,12 @@ export const VOLUME_PRICES = [
     className: "volume-price-3",
   },
   {
+    qty: 6,
+    key: "price_6",
+    label: "6u",
+    className: "volume-price-6",
+  },
+  {
     qty: 12,
     key: "price_12",
     label: "12u",

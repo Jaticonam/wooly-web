@@ -56,6 +56,7 @@ const PRODUCT_HEADER_SCHEMA: SheetHeaderSchema = {
   optional: [
     "category",
     "price_3",
+    "price_6",
     "price_12",
     "price_50",
     "price_100",

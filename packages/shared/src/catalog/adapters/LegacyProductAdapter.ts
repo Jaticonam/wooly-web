@@ -22,7 +22,7 @@ export interface CatalogProductCompatibilityResult {
   /**
    * Escalas válidas de JUNG CORE que la interfaz legacy
    * todavía no puede representar mediante price_1,
-   * price_3, price_12, price_50 o price_100.
+   * price_3, price_6, price_12, price_50 o price_100.
    */
   unsupportedVolumePrices:
     readonly CatalogVolumePriceContract[];
@@ -69,6 +69,7 @@ const LEGACY_VOLUME_PRICE_QUANTITIES =
   new Set([
     1,
     3,
+    6,
     12,
     50,
     100,
@@ -292,6 +293,9 @@ export function adaptCatalogProductToLegacyProduct(
         contract,
         3,
       ),
+
+    price_6:
+      findUnitPrice(contract, 6),
 
     price_12:
       findUnitPrice(

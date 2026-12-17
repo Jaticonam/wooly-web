@@ -218,3 +218,12 @@ describe(
     );
   },
 );
+
+
+it("muestra media docena entre 3u y 12u cuando está registrada", () => {
+  const {container}=renderBadges({price_6:8});
+  const text=container.textContent ?? "";
+  expect(text).toContain("Media docena (6u) × S/48");
+  expect(text.indexOf("3u")).toBeLessThan(text.indexOf("6u"));
+  expect(text.indexOf("6u")).toBeLessThan(text.indexOf("12u"));
+});

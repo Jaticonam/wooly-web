@@ -75,6 +75,7 @@ export interface Product {
 
   price_1: number;
   price_3?: number | null;
+  price_6?: number | null;
   price_12?: number | null;
   price_50?: number | null;
   price_100?: number | null;

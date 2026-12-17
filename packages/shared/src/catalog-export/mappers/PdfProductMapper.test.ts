@@ -407,3 +407,9 @@ describe(
     );
   },
 );
+
+
+it("conserva la escala de media docena en el PDF", () => {
+  const pdf = mapProductToPdfProduct(createProduct({ price_6: 8.5, price_offer: null }));
+  expect(pdf.volumePrices).toContainEqual({kind:"price6",qty:6,label:"Por media docena (6u) a",unitPrice:8.5});
+});

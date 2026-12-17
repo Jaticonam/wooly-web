@@ -124,6 +124,7 @@ describe(
         expect(tiers).toMatchObject({
           price_1: 10,
           price_3: 9,
+          price_6: 8.5,
           price_12: 8,
           price_50: 7,
           price_100: 6,

@@ -5,6 +5,7 @@ export type PdfProductPresentation =
 
 export type PdfVolumePriceKind =
   | "price3"
+  | "price6"
   | "price12"
   | "price50"
   | "price100";

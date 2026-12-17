@@ -1,6 +1,8 @@
 import type { Dispatch, SetStateAction } from "react";
 
-export const quantities = [1, 3, 12, 50, 100] as const;
+import { VOLUME_PRICES } from "@wooly/contracts/domain/volumePricing/VolumePricingConfig";
+
+export const quantities = VOLUME_PRICES.map(tier => tier.qty);
 
 interface IdentityFieldsProps {
   idPrefix: string;

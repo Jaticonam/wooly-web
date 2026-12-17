@@ -67,6 +67,8 @@ describe("ProductTierPriceEditor", () => {
 
     expect(screen.getByLabelText("1 unidad")).toHaveValue(18);
     expect(screen.getByLabelText("50 unidades")).toBeDisabled();
+    expect(screen.getByLabelText("6 unidades")).toBeDisabled();
+    expect(screen.getByLabelText("6 unidades")).toHaveValue(null);
     expect(screen.getByLabelText("50 unidades")).toHaveValue(null);
     expect(updateAdminProductTierPrices).not.toHaveBeenCalled();
   });
@@ -114,8 +116,8 @@ describe("ProductTierPriceEditor", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   });
 
-  it("muestra las cinco escalas y una oferta de solo lectura sin inventar importes", async () => {
-    const full = [...tiers, { minimumQuantity: 50, unitPrice: 15.2 }];
+  it("muestra las seis escalas y una oferta de solo lectura sin inventar importes", async () => {
+    const full = [...tiers, { minimumQuantity: 6, unitPrice: 15.75 }, { minimumQuantity: 50, unitPrice: 15.2 }];
     vi.mocked(loadAdminProductPricing).mockResolvedValue({
       ...response(full), data: { ...response(full).data, offer: {
         unitPrice: 14, status: "ACTIVE", startsAt: null, endsAt: null,
@@ -127,7 +129,9 @@ describe("ProductTierPriceEditor", () => {
     expect(screen.getByText("S/ 14.00")).toBeVisible();
     expect(screen.getByText("Estado CORE: Activa")).toBeVisible();
     expect(screen.getByText("Solo lectura")).toBeVisible();
-    expect(screen.getAllByRole("spinbutton")).toHaveLength(5);
+    expect(screen.getAllByRole("spinbutton")).toHaveLength(6);
+    expect(screen.getByLabelText("6 unidades")).toHaveValue(15.75);
+    expect(screen.getByLabelText("6 unidades")).toBeEnabled();
     const unit = screen.getByLabelText("1 unidad").closest(".product-tier-editor__tier");
     const offer = screen.getByText("S/ 14.00").closest(".product-tier-editor__offer");
     expect(unit?.parentElement).toBe(offer?.parentElement);
@@ -214,4 +218,16 @@ describe("ProductTierPriceEditor", () => {
 
     expect(updateAdminProductTierPrices).not.toHaveBeenCalled();
   });
+});
+
+it("modifica 6u existente conservando el snapshot y las otras escalas", async () => {
+  const original = [...tiers.slice(0,2), {minimumQuantity:6,unitPrice:15.75}, ...tiers.slice(2)];
+  const updated = original.map(tier => tier.minimumQuantity === 6 ? {...tier,unitPrice:15.8} : tier);
+  vi.mocked(loadAdminProductPricing).mockResolvedValue(response(original));
+  vi.mocked(updateAdminProductTierPrices).mockResolvedValue(response(updated));
+  await openEditor();
+  fireEvent.change(screen.getByLabelText("6 unidades"), {target:{value:"15.8"}});
+  fireEvent.click(screen.getByRole("button",{name:"Guardar precios"}));
+  await screen.findByText("Precios confirmados por JUNG CORE TEST.");
+  expect(updateAdminProductTierPrices).toHaveBeenCalledExactlyOnceWith("brand-test","product-test",{tiers:updated,expectedTiers:original});
 });

@@ -85,6 +85,7 @@ const toCommercialItem = (
     publicationStatus: product.status ?? null,
     priority: product.priority ?? 0,
     price_3: product.price_3 ?? null,
+    ...(product.price_6 != null ? { price_6: product.price_6 } : {}),
     price_12: product.price_12 ?? null,
     price_50: product.price_50 ?? null,
     price_100: product.price_100 ?? null,

@@ -81,6 +81,8 @@ function hasPricingDataChanged(
       product.price_offer ||
     current.price_3 !==
       product.price_3 ||
+    current.price_6 !==
+      product.price_6 ||
     current.price_12 !==
       product.price_12 ||
     current.price_50 !==

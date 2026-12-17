@@ -138,6 +138,7 @@ export const validCatalogProductFixtures:
           [50, 7],
           [100, 6],
           [6, 8.5],
+          [24, 7.5],
         ].map(
           ([minimumQuantity, unitPrice]) => ({
             id:

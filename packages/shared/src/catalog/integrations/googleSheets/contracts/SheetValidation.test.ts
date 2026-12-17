@@ -270,3 +270,12 @@ describe("validación de SheetCampaign", () => {
     });
   });
 });
+
+
+it("preserva 6u declarada y mantiene compatibilidad con columnas ausentes", () => {
+  const document=productDocument("id,title,description,price_1,price_6,stock,status\n1,A,Desc,10,8.5,10,publicado");
+  const result=validateProductRows(document.rows,SOURCE);
+  expect(result.ok && result.data[0].numeric.price_6).toMatchObject({state:"valid",value:8.5});
+  const legacy=validateProductRows(productDocument("id,title,description,price_1,stock,status\n1,A,Desc,10,10,publicado").rows,SOURCE);
+  expect(legacy.ok && legacy.data[0].numeric.price_6).toMatchObject({state:"missing",value:null});
+});

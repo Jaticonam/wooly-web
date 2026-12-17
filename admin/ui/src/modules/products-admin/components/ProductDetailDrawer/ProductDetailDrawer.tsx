@@ -1,12 +1,13 @@
 import { useEffect, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Images, Package, Tag, Send, Boxes, Megaphone, Upload, Maximize2, Minimize2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Images, Package, Tag, Send, Boxes, Megaphone, Upload, Maximize2, Minimize2, Lock, Pencil } from "lucide-react";
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { Campaign, Product } from "@wooly/contracts/types/product";
 import { resolveProductAdminPresentation } from "@/modules/products-admin/presentation/ProductAdminPresentation";
 import { resolveProductAdminOperationalState } from "@/modules/products-admin/domain/ProductAdminOperationalState";
 
+import { PRODUCT_EDIT_BLOCK_LABELS, type ProductEditAccess } from "../../domain/ProductEditAccess";
 import "./ProductDetailDrawer.css";
 
 const TABS = [
@@ -27,6 +28,7 @@ interface ProductDetailDrawerProps {
   onPublish?: (product: Product) => void;
   publishing?: boolean;
   commercialEditor?: ReactNode;
+  editAccess?: ProductEditAccess;
   sectionEditors?: Partial<Record<"general" | "prices" | "inventory" | "commercial", ReactNode>>;
 }
 
@@ -47,7 +49,7 @@ function getImages(product: Product): string[] {
 }
 
 export default function ProductDetailDrawer({
-  product, campaigns, open, onOpenChange, onPublish, publishing = false, commercialEditor, sectionEditors,
+  product, campaigns, open, onOpenChange, onPublish, publishing = false, commercialEditor, sectionEditors, editAccess,
 }: ProductDetailDrawerProps) {
   const prefix = useId();
   const [tab, setTab] = useState<ProfileTab>("general");
@@ -101,6 +103,16 @@ export default function ProductDetailDrawer({
     setTab(TABS[next].id);
     event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
   };
+  // Una denegación explícita nunca monta editores, incluso si el host envía un slot.
+  const editBlocked = editAccess?.allowed === false;
+  const blockedAction = (label: string) => editBlocked ? (
+    <div className="product-detail-drawer__blockedAction">
+      <button type="button" disabled className="wooly-button--neutral">
+        <Lock size={15} aria-hidden="true" />{label}
+      </button>
+      <span>Solo lectura · consulta el diagnóstico de edición.</span>
+    </div>
+  ) : null;
   const panelProps = (id: ProfileTab) => ({
     id: `${prefix}-panel-${id}`,
     role: "tabpanel" as const,
@@ -121,6 +133,12 @@ export default function ProductDetailDrawer({
             </span>
           </div>
           <SheetTitle>{product.title}</SheetTitle>
+          {editAccess && (
+            <span className={`product-detail-drawer__editState${editBlocked ? " is-blocked" : ""}`}>
+              {editBlocked ? <Lock size={13} aria-hidden="true" /> : <Pencil size={13} aria-hidden="true" />}
+              {editBlocked ? "Solo lectura" : "Edición habilitada en CORE TEST"}
+            </span>
+          )}
           <SheetDescription className="sr-only">Información y operaciones administrativas del producto</SheetDescription>
         </SheetHeader>
 
@@ -212,6 +230,15 @@ export default function ProductDetailDrawer({
             </div>
           </section>
 
+          {editBlocked && editAccess && (
+            <details className="product-detail-drawer__editDiagnostic">
+              <summary><Lock size={14} aria-hidden="true" /> Diagnóstico de edición · {editAccess.blockers.length} {editAccess.blockers.length === 1 ? "condición" : "condiciones"}</summary>
+              <ul aria-label="Condiciones que bloquean la edición">
+                {editAccess.blockers.map(code => <li key={code}><code>{code}</code> {PRODUCT_EDIT_BLOCK_LABELS[code]}</li>)}
+              </ul>
+              <p>Diagnóstico local, sin credenciales ni solicitudes de escritura. CORE conserva la autorización final.</p>
+            </details>
+          )}
           <div className="product-detail-drawer__tabs" role="tablist" aria-label="Secciones del perfil">
             {TABS.map(({ id, label, Icon }, index) => (
               <button key={id} type="button" role="tab" id={`${prefix}-tab-${id}`}
@@ -227,9 +254,9 @@ export default function ProductDetailDrawer({
           <div {...panelProps("general")}>
             <section className="product-detail-drawer__section">
               <h3>Gestión de datos generales</h3>
-              {!(sectionEditors?.general ?? commercialEditor) && <p>Los datos de identificación y descripción se muestran en el resumen. Edición no disponible en esta sesión.</p>}
+              {!editBlocked && !(sectionEditors?.general ?? commercialEditor) && <p>Los datos de identificación y descripción se muestran en el resumen. Edición no disponible en esta sesión.</p>}
             </section>
-            {sectionEditors?.general ?? commercialEditor}
+            {editBlocked ? blockedAction("Editar producto") : (sectionEditors?.general ?? commercialEditor)}
           </div>
           <div {...panelProps("prices")}>
             <section className="product-detail-drawer__section product-detail-drawer__prices">
@@ -239,7 +266,7 @@ export default function ProductDetailDrawer({
               </div> : <p>Este producto no tiene precios registrados.</p>}
               {presentation.offerPriceLabel && <p>Oferta registrada en catálogo: {presentation.offerPriceLabel}</p>}
             </section>
-            {sectionEditors?.prices}
+            {editBlocked ? blockedAction("Editar precios") : sectionEditors?.prices}
           </div>
           <div {...panelProps("inventory")}>
             <section className="product-detail-drawer__section">
@@ -247,7 +274,7 @@ export default function ProductDetailDrawer({
               <p>Stock registrado: {typeof product.stock === "number" && Number.isFinite(product.stock) ? product.stock : "Sin saldo informado"}</p>
               <p>Consulta de existencias y disponibilidad comercial.</p>
             </section>
-            {sectionEditors?.inventory}
+            {editBlocked ? blockedAction("Editar inventario") : sectionEditors?.inventory}
           </div>
           <div {...panelProps("media")}>
             <section className="product-detail-drawer__section">
@@ -270,7 +297,7 @@ export default function ProductDetailDrawer({
               <h3>Etiquetas comerciales</h3>
               {product.badges?.length ? <div className="product-detail-drawer__campaigns">{product.badges.map((badge, index) => <span key={`${badge}-${index}`}>{badge}</span>)}</div> : <p>Sin etiquetas registradas.</p>}
             </section>
-            {sectionEditors?.commercial}
+            {editBlocked ? blockedAction("Editar merchandising") : sectionEditors?.commercial}
           </div>
           <div {...panelProps("publication")}>
             <section className="product-detail-drawer__section">

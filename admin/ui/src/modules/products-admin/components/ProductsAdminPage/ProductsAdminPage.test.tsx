@@ -60,11 +60,13 @@ vi.mock("@/modules/products-admin/components/ProductAdminExplorer/ProductAdminEx
   default: ({
     products,
     onPublishProduct,
+    onSelectProduct,
     publishingProductId,
     campaigns,
   }: {
     products: readonly Product[];
     onPublishProduct?: (product: Product) => void;
+    onSelectProduct?: (product: Product) => void;
     publishingProductId?: string | null;
     campaigns: readonly { name: string }[];
   }) => (
@@ -72,6 +74,9 @@ vi.mock("@/modules/products-admin/components/ProductAdminExplorer/ProductAdminEx
       products:{products.length}
       {campaigns.map((campaign) => (
         <span key={campaign.name}>{campaign.name}</span>
+      ))}
+      {onSelectProduct && products.map(product => (
+        <button key={`open:${product.id}`} onClick={() => onSelectProduct(product)}>Abrir {product.id}</button>
       ))}
       {onPublishProduct &&
         products.map((product) => (
@@ -131,6 +136,21 @@ beforeEach(() => {
   });
 });
 describe("ProductsAdminPage", () => {
+  it("presenta diagnóstico de edición para una marca no TEST sin habilitar editores", () => {
+    const product: Product = { id: "profile-test", title: "Perfil", description: "Descripción",
+      category: "flores", status: "publicado", price_1: 10, img: "" };
+    vi.mocked(useAdminProducts).mockReturnValue({
+      data: [product], isLoading: false, isFullCatalogLoaded: true,
+      categories: [], error: null, reload: vi.fn().mockResolvedValue(undefined),
+    } as ReturnType<typeof useAdminProducts>);
+    render(<MemoryRouter><ProductsAdminPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Abrir profile-test" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Editar producto" })).toBeDisabled();
+    fireEvent.click(within(dialog).getByText(/Diagnóstico de edición/));
+    expect(within(dialog).getByText("BRAND")).toBeVisible();
+  });
+
   it("muestra Productos y actualiza solo desde CORE sin doble ejecución", async () => {
     let finish!: () => void;
     const reload = vi.fn(

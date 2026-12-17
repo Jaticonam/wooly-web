@@ -22,11 +22,13 @@ import AdminShell from "@/modules/admin/components/AdminShell/AdminShell";
 import { useAdminAuth } from "@/modules/admin-auth/context/AdminAuthContext";
 import {
   loadAdminProductPublicationReadiness,
+  resolveAdminCoreUrl,
   publishAdminProduct,
   type AdminPublicationConfirmations,
   type AdminPublicationReadiness,
 } from "@/modules/admin-auth/services/AdminAuthClient";
 import { publicationErrorMessage } from "../../domain/PublicationFeedback";
+import { PRODUCT_EDIT_LOCAL_ORIGIN, PRODUCT_EDIT_TEST_BRAND, resolveProductEditAccess } from "../../domain/ProductEditAccess";
 import ProductPublicationDialog from "../ProductPublicationDialog/ProductPublicationDialog";
 import BulkProductPublicationDialog from "../BulkProductPublicationDialog/BulkProductPublicationDialog";
 import { getCampaignComputedStatus } from "@wooly/contracts/catalog/domain/CampaignRules";
@@ -154,11 +156,23 @@ export default function ProductsAdminPage() {
   );
 
   const brandId = auth.configuration?.brandId;
-  const canPublish =
-    catalogActionsReady && !!brandId &&
-    !!auth.session?.accesses.some(
-      (access) => access.brand.id === brandId && ["OWNER", "ADMIN"].includes(access.role),
-    );
+  const authorizedRole = !!brandId && !!auth.session?.accesses.some(
+    (access) => access.brand.id === brandId && ["OWNER", "ADMIN"].includes(access.role),
+  );
+  const canPublish = catalogActionsReady && authorizedRole;
+  // No solicitudes adicionales ni cambios de entorno: solo evaluación de condiciones locales.
+  const editAccess = resolveProductEditAccess({
+    authenticated: auth.status === "authenticated" && auth.session?.authenticated === true,
+    development: import.meta.env.DEV,
+    protectedMode: import.meta.env.VITE_WOOLY_ADMIN_PROTECTED_PRODUCTS === "true",
+    testBrand: brandId === PRODUCT_EDIT_TEST_BRAND,
+    authorizedRole,
+    localOrigin: window.location.origin === PRODUCT_EDIT_LOCAL_ORIGIN,
+    protectedProxy: resolveAdminCoreUrl("/admin-auth/me") === "/jung-core/admin-auth/me",
+    catalogReady: isReady,
+    refreshing: isRefreshing,
+    productAvailable: !!selectedProduct && products.some(product => product.id === selectedProduct.id),
+  });
   const campaigns = useMemo<Campaign[]>(
     () =>
       (auth.configuration?.campaigns ?? []).map((campaign) => {
@@ -715,12 +729,9 @@ export default function ProductsAdminPage() {
           }}
           onPublish={canPublish ? publishProduct : undefined}
           publishing={selectedProduct?.id === publishingProductId}
+          editAccess={editAccess}
           sectionEditors={
-            import.meta.env.DEV &&
-            import.meta.env.VITE_WOOLY_ADMIN_PROTECTED_PRODUCTS === "true" &&
-            canPublish &&
-            brandId === "9c9db775-ad35-4f39-959c-d9c5ce9a123a" &&
-            selectedProduct ? {
+            editAccess.allowed && canPublish && brandId === PRODUCT_EDIT_TEST_BRAND && selectedProduct ? {
               general: <ProductCommercialEditor key={`general:${brandId}:${selectedProduct.id}`} identityOnly brandId={brandId} productId={selectedProduct.id} onSaved={reload} />,
               prices: <ProductTierPriceEditor key={`prices:${brandId}:${selectedProduct.id}`} brandId={brandId} productId={selectedProduct.id} onSaved={reload} />,
               inventory: <ProductInventoryEditor key={`inventory:${brandId}:${selectedProduct.id}`} brandId={brandId} productId={selectedProduct.id} onSaved={reload} />,

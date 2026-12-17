@@ -275,3 +275,32 @@
   .product-detail-drawer .product-tier-editor :is(.create-product-panel__actions button,.product-tier-editor__edit) { min-height: 44px; min-width: 0; }
   .product-detail-drawer .product-tier-editor .product-tier-editor__edit { width: 100%; }
 }
+
+/* WPM-03D.1 — visibilidad de operaciones sin ampliar permisos. */
+.product-detail-drawer__editState {
+  display: inline-flex; align-items: center; gap: 5px; align-self: flex-start;
+  color: var(--wooly-ui-success-text); font-size: 11px; font-weight: 650;
+}
+.product-detail-drawer__editState.is-blocked { color: var(--wooly-ui-neutral-text); }
+.product-detail-drawer__editDiagnostic {
+  min-width: 0; margin: 0 0 8px; padding: 7px 10px;
+  border: 1px solid var(--wooly-ui-border); border-radius: var(--wooly-ui-radius-sm);
+  background: var(--wooly-ui-surface); color: var(--wooly-ui-neutral-text); font-size: 12px;
+}
+.product-detail-drawer__editDiagnostic summary { cursor: pointer; font-weight: 700; line-height: 1.45; }
+.product-detail-drawer__editDiagnostic summary svg { display: inline-block; vertical-align: middle; margin-right: 3px; }
+.product-detail-drawer__editDiagnostic ul { display: grid; gap: 4px; margin: 8px 0; padding-left: 17px; list-style: disc; }
+.product-detail-drawer__editDiagnostic li { overflow-wrap: anywhere; }
+.product-detail-drawer__editDiagnostic code { color: var(--wooly-ui-brand-strong); font-size: 10px; }
+.product-detail-drawer__editDiagnostic p { margin: 6px 0 0; font-size: 11px; line-height: 1.4; }
+.product-detail-drawer__blockedAction { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.product-detail-drawer__blockedAction button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--wooly-ui-control); padding: 6px 12px; border-radius: var(--wooly-ui-radius-sm);
+  font-size: 12px; font-weight: 700;
+}
+.product-detail-drawer__blockedAction span { color: var(--wooly-ui-muted); font-size: 11px; }
+@media (max-width: 630px) {
+  .product-detail-drawer__editDiagnostic summary { min-height: 44px; padding-block: 12px; }
+  .product-detail-drawer__blockedAction button { min-height: 44px; width: 100%; }
+}

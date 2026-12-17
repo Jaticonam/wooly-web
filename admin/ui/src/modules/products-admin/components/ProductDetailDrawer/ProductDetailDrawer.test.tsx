@@ -35,6 +35,32 @@ const renderDrawer = (item: Product = product) => render(
 );
 
 describe("ProductDetailDrawer", () => {
+  it("muestra controles bloqueados con diagnóstico sin montar editores", () => {
+    render(<ProductDetailDrawer product={product} campaigns={campaigns} open onOpenChange={vi.fn()}
+      editAccess={{ allowed: false, blockers: ["BRAND", "ORIGIN"] }}
+      sectionEditors={{ general: <button>Editor autorizado</button>, prices: <button>Guardar precios</button> }} />);
+    expect(screen.getByText("Solo lectura", { exact: true })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Editar producto" })).toBeDisabled();
+    expect(screen.queryByText("Editor autorizado")).not.toBeInTheDocument();
+    const diagnostic = screen.getByText(/Diagnóstico de edición · 2 condiciones/);
+    fireEvent.click(diagnostic);
+    expect(screen.getByText("BRAND")).toBeVisible();
+    expect(screen.getByText("ORIGIN")).toBeVisible();
+    for (const [tab, action] of [["Precios","Editar precios"],["Inventario","Editar inventario"],["Comercial","Editar merchandising"]]) {
+      fireEvent.click(screen.getByRole("tab", { name: tab }));
+      expect(screen.getByRole("button", { name: action })).toBeDisabled();
+    }
+    expect(screen.queryByText("Guardar precios")).not.toBeInTheDocument();
+  });
+
+  it("mantiene el editor autorizado y no duplica acciones bloqueadas", () => {
+    render(<ProductDetailDrawer product={product} campaigns={campaigns} open onOpenChange={vi.fn()}
+      editAccess={{ allowed: true, blockers: [] }}
+      sectionEditors={{ general: <button>Editar producto</button> }} />);
+    expect(screen.getByText("Edición habilitada en CORE TEST")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Editar producto" })).toBeEnabled();
+    expect(screen.queryByText(/Diagnóstico de edición/)).not.toBeInTheDocument();
+  });
   it("conserva precios de BD de 1 a 100 unidades, sin inventar escalas", () => {
     renderDrawer();
     expect(screen.getByRole("dialog")).toBeInTheDocument();

@@ -637,6 +637,8 @@ export default function ProductsAdminPage() {
           isReady={isReady}
           isCatalogEmpty={products.length === 0}
           adaptiveRows
+          professionalTable
+          onTogglePageSelection={catalogActionsReady && !bulkPublishing && visibleProductIds.length > 0 ? toggleVisibleSelection : undefined}
           viewMode={viewMode}
           density={density}
           columns={columns}

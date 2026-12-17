@@ -1,4 +1,5 @@
-import { Check, Eye, ImageOff } from "lucide-react";
+import { Check, Eye, ImageOff, Minus } from "lucide-react";
+import { useState } from "react";
 import type {
   ProductAdminColumnVisibility,
   ProductAdminDensity,
@@ -18,7 +19,24 @@ interface ProductAdminTableProps {
   onSelectProduct: (product: Product) => void;
   onPublishProduct?: ((product: Product) => void) | undefined;
   publishingProductId?: string | null | undefined;
-  onToggleProductSelection: (product: Product) => void;
+  onToggleProductSelection?: ((product: Product) => void) | undefined;
+  professional?: boolean;
+  onTogglePageSelection?: (() => void) | undefined;
+}
+
+function ProductTableThumbnail({ src, title }: { src: string; title: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="product-admin-table__image">
+      {src.trim() && !failed ? (
+        <img src={src} alt={title} loading="lazy" onError={() => setFailed(true)} />
+      ) : (
+        <span role="img" aria-label={`Imagen no disponible para ${title}`}>
+          <ImageOff size={15} strokeWidth={1.8} aria-hidden="true" />
+        </span>
+      )}
+    </div>
+  );
 }
 
 export default function ProductAdminTable({
@@ -30,31 +48,50 @@ export default function ProductAdminTable({
   onPublishProduct,
   publishingProductId,
   onToggleProductSelection,
+  professional = false,
+  onTogglePageSelection,
 }: ProductAdminTableProps) {
+  const pageSelected = products.filter(product => selectedProductIds.has(product.id)).length;
+  const allPageSelected = products.length > 0 && pageSelected === products.length;
+  const pageSelectionState = allPageSelected ? true : pageSelected > 0 ? "mixed" : false;
   return (
-    <div className={`product-admin-table is-${density}`}>
+    <div className={`product-admin-table is-${density}${professional ? " is-professional" : ""}`}
+      role={professional ? "region" : undefined}
+      aria-label={professional ? "Tabla administrativa de productos" : undefined}
+      tabIndex={professional ? 0 : undefined}>
       <table>
         <thead>
           <tr>
-            <th className="product-admin-table__selectionColumn" aria-label="Selección" />
+            <th scope="col" className="product-admin-table__selectionColumn" aria-label="Selección">
+              {professional ? (
+                <button type="button" className="product-admin-table__selection"
+                  aria-label={allPageSelected ? "Deseleccionar página de tabla" : "Seleccionar página de tabla"}
+                  aria-pressed={pageSelectionState}
+                  title={`${pageSelected} de ${products.length} seleccionados en esta página`}
+                  disabled={!onTogglePageSelection || products.length === 0}
+                  onClick={onTogglePageSelection}>
+                  {allPageSelected ? <Check size={13} aria-hidden="true" /> : pageSelected > 0 ? <Minus size={13} aria-hidden="true" /> : null}
+                </button>
+              ) : null}
+            </th>
 
-            <th>Código</th>
+            <th scope="col">Código</th>
 
-            <th>Producto</th>
+            <th scope="col">Producto</th>
 
-            {columns.image ? <th>Imagen</th> : null}
+            {columns.image ? <th scope="col">Imagen</th> : null}
 
-            {columns.category ? <th>Categoría</th> : null}
+            {columns.category ? <th scope="col">Categoría</th> : null}
 
-            {columns.status ? <th>Estado</th> : null}
+            {columns.status ? <th scope="col">Estado</th> : null}
 
-            {columns.price ? <th>Precio</th> : null}
+            {columns.price ? <th scope="col" className={professional ? "product-admin-table__numericHeader" : undefined}>Precio</th> : null}
 
-            {columns.stock ? <th>Stock</th> : null}
+            {columns.stock ? <th scope="col">Stock</th> : null}
 
-            {columns.priority ? <th>Prioridad</th> : null}
+            {columns.priority ? <th scope="col" className={professional ? "product-admin-table__numericHeader" : undefined}>Prioridad</th> : null}
 
-            <th className="product-admin-table__actionColumn">Acciones</th>
+            <th scope="col" className="product-admin-table__actionColumn">Acciones</th>
           </tr>
         </thead>
 
@@ -63,6 +100,7 @@ export default function ProductAdminTable({
             const presentation = resolveProductAdminPresentation(product);
 
             const isSelected = selectedProductIds.has(product.id);
+            const isPublished = professional ? presentation.policy.status === "publicado" : product.status === "publicado";
 
             return (
               <tr key={product.id} className={isSelected ? "is-selected" : ""}>
@@ -76,7 +114,8 @@ export default function ProductAdminTable({
                         ? `Quitar ${product.title} de la selección`
                         : `Seleccionar ${product.title}`
                     }
-                    onClick={() => onToggleProductSelection(product)}
+                    disabled={professional && !onToggleProductSelection}
+                    onClick={() => onToggleProductSelection?.(product)}
                   >
                     {isSelected ? <Check size={13} strokeWidth={2.4} aria-hidden="true" /> : null}
                   </button>
@@ -87,18 +126,22 @@ export default function ProductAdminTable({
                 </td>
 
                 <td>
-                  <strong className="product-admin-table__title">{product.title}</strong>
+                  <strong className="product-admin-table__title" title={professional ? product.title : undefined}>{product.title}</strong>
                 </td>
 
                 {columns.image ? (
                   <td>
-                    <div className="product-admin-table__image">
-                      {product.img ? (
-                        <img src={product.img} alt="" loading="lazy" />
-                      ) : (
-                        <ImageOff size={15} strokeWidth={1.8} aria-hidden="true" />
-                      )}
-                    </div>
+                    {professional ? (
+                      <ProductTableThumbnail key={product.img} src={product.img} title={product.title} />
+                    ) : (
+                      <div className="product-admin-table__image">
+                        {product.img ? (
+                          <img src={product.img} alt="" loading="lazy" />
+                        ) : (
+                          <ImageOff size={15} strokeWidth={1.8} aria-hidden="true" />
+                        )}
+                      </div>
+                    )}
                   </td>
                 ) : null}
 
@@ -108,7 +151,7 @@ export default function ProductAdminTable({
 
                 {columns.status ? (
                   <td>
-                    <span className="product-admin-table__status">{presentation.statusLabel}</span>
+                    <span className={`product-admin-table__status${professional && isPublished ? " is-published" : ""}`}>{presentation.statusLabel}</span>
                   </td>
                 ) : null}
 
@@ -126,7 +169,7 @@ export default function ProductAdminTable({
 
                 {columns.priority ? (
                   <td className="product-admin-table__priority">
-                    {typeof product.priority === "number" ? product.priority : "—"}
+                    {typeof product.priority === "number" && (!professional || Number.isFinite(product.priority)) ? product.priority : "—"}
                   </td>
                 ) : null}
 
@@ -145,10 +188,10 @@ export default function ProductAdminTable({
                       className="product-admin-table__detail"
                       type="button"
                       aria-label={`Publicar ${product.title}`}
-                      disabled={!!publishingProductId || product.status === "publicado"}
+                      disabled={!!publishingProductId || isPublished}
                       onClick={() => onPublishProduct(product)}
                     >
-                      {product.status === "publicado"
+                      {isPublished
                         ? "Publicado"
                         : publishingProductId === product.id
                           ? "Publicando…"

@@ -24,6 +24,8 @@ interface ProductAdminExplorerProps {
   isReady: boolean;
   isCatalogEmpty?: boolean;
   adaptiveRows?: boolean;
+  professionalTable?: boolean;
+  onTogglePageSelection?: (() => void) | undefined;
   onSelectProduct: (product: Product) => void;
   onPublishProduct?: ((product: Product) => void) | undefined;
   publishingProductId?: string | null | undefined;
@@ -49,6 +51,8 @@ export default function ProductAdminExplorer({
   isReady,
   isCatalogEmpty = false,
   adaptiveRows = false,
+  professionalTable = false,
+  onTogglePageSelection,
   onSelectProduct,
   onPublishProduct,
   publishingProductId,
@@ -79,7 +83,9 @@ export default function ProductAdminExplorer({
         onSelectProduct={onSelectProduct}
         onPublishProduct={onPublishProduct}
         publishingProductId={publishingProductId}
-        onToggleProductSelection={onToggleProductSelection ?? (() => undefined)}
+        professional={professionalTable}
+        onTogglePageSelection={onTogglePageSelection}
+        onToggleProductSelection={professionalTable ? onToggleProductSelection : onToggleProductSelection ?? (() => undefined)}
       />
     );
   }

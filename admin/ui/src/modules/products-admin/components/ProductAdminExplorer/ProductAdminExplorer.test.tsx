@@ -203,3 +203,50 @@ it("conserva selección y orden en las tres vistas con filas adaptativas habilit
     expect(screen.getByRole("button", { name: `Seleccionar ${other.title}` })).toHaveAttribute("aria-pressed", "false");
   }
 });
+
+it("la tabla PRO delega selección de página y conserva IDs fuera de página", () => {
+  const other = { ...product, id: "other", title: "Otro producto" };
+  const toggle = vi.fn(), togglePage = vi.fn();
+  const props = { products: [product, other], campaigns: [], viewMode: "table" as const,
+    professionalTable: true, isReady: true, onSelectProduct: vi.fn(),
+    onToggleProductSelection: toggle, onTogglePageSelection: togglePage };
+  const { rerender } = render(<ProductAdminExplorer {...props} selectedProductIds={new Set([product.id, "outside"])} />);
+  expect(screen.getByRole("region", { name: "Tabla administrativa de productos" })).toHaveAttribute("tabindex", "0");
+  expect(screen.getByRole("table")).toBeInTheDocument();
+  expect(screen.getAllByRole("columnheader").every(header => header.getAttribute("scope") === "col")).toBe(true);
+  const partial = screen.getByRole("button", { name: "Seleccionar página de tabla" });
+  expect(partial).toHaveAttribute("aria-pressed", "mixed");
+  fireEvent.click(partial);
+  expect(togglePage).toHaveBeenCalledTimes(1);
+  expect(toggle).not.toHaveBeenCalled();
+  rerender(<ProductAdminExplorer {...props} selectedProductIds={new Set([product.id, other.id, "outside"])} />);
+  expect(screen.getByRole("button", { name: "Deseleccionar página de tabla" })).toHaveAttribute("aria-pressed", "true");
+  rerender(<ProductAdminExplorer {...props} onToggleProductSelection={undefined} onTogglePageSelection={undefined} />);
+  expect(screen.getByRole("button", { name: "Seleccionar página de tabla" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: `Seleccionar ${product.title}` })).toBeDisabled();
+});
+
+it("tabla PRO conserva fotografía completa, fallback, estado normalizado y columnas opcionales", () => {
+  const item = { ...product, img: "/foto.jpg", status: " Publicado ", priority: NaN };
+  const publish = vi.fn();
+  const props = { products: [item], campaigns: [], viewMode: "table" as const, professionalTable: true,
+    isReady: true, onSelectProduct: vi.fn(), onPublishProduct: publish };
+  const { rerender } = render(<ProductAdminExplorer {...props} />);
+  fireEvent.error(screen.getByRole("img", { name: item.title }));
+  expect(screen.getByRole("img", { name: `Imagen no disponible para ${item.title}` })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: `Publicar ${item.title}` })).toBeDisabled();
+  expect(screen.getByText("—")).toBeInTheDocument();
+  rerender(<ProductAdminExplorer {...props} products={[{ ...item, img: "/nueva.jpg" }]} />);
+  expect(screen.getByRole("img", { name: item.title })).toHaveAttribute("src", "/nueva.jpg");
+  rerender(<ProductAdminExplorer {...props} columns={{ image: false, category: false, status: false, price: false, stock: false, priority: false }} />);
+  expect(screen.getAllByRole("columnheader").map(header => header.textContent)).toEqual(["", "Código", "Producto", "Acciones"]);
+  expect(screen.queryByRole("img", { name: item.title })).not.toBeInTheDocument();
+  expect(publish).not.toHaveBeenCalled();
+});
+
+it("mantiene la tabla legada cuando el consumidor no solicita modo PRO", () => {
+  const { container } = render(<ProductAdminExplorer products={[product]} campaigns={[]} viewMode="table" isReady onSelectProduct={vi.fn()} />);
+  expect(container.querySelector(".product-admin-table.is-professional")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Seleccionar página de tabla" })).not.toBeInTheDocument();
+  expect(screen.getByRole("table")).toBeInTheDocument();
+});

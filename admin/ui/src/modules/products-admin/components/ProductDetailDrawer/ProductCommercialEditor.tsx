@@ -1,5 +1,6 @@
 import ProductMerchandisingEditor from "./ProductMerchandisingEditor";
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { Pencil, Lock, Save, X } from "lucide-react";
 import { z } from "zod";
 import ProductTierPriceEditor from "./ProductTierPriceEditor";
 import ProductInventoryEditor from "./ProductInventoryEditor";
@@ -57,6 +58,7 @@ export default function ProductCommercialEditor({
   onSaved,
   identityOnly = false,
 }: Props) {
+  const fieldId = useId();
   const [original, setOriginal] = useState<Detail | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [name, setName] = useState("");
@@ -66,6 +68,19 @@ export default function ProductCommercialEditor({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const pending = useRef(false);
+
+  const nameLength = normalizeName(name).length;
+  const descriptionLength = description.trim().length;
+  const nameValid = nameLength >= 2 && nameLength <= 160;
+  const descriptionValid = descriptionLength <= 4000;
+  const categoryValid = !!original && (categoryId === (original.category?.id ?? "") ||
+    categories.some(category => category.id === categoryId));
+  const dirty = !!original && (
+    normalizeName(name) !== normalizeName(original.name) ||
+    (description.trim() || null) !== (original.description?.trim() || null) ||
+    categoryId !== (original.category?.id ?? "")
+  );
+  const canSaveIdentity = dirty && nameValid && descriptionValid && categoryValid && !busy;
 
   async function start() {
     if (pending.current) return;
@@ -232,8 +247,9 @@ export default function ProductCommercialEditor({
 
   return (
     <section
-      className="create-product-panel"
+      className={`create-product-panel${identityOnly ? " product-general-editor" : ""}`}
       aria-label="Edicion comercial"
+      aria-busy={busy}
     >
       {error && (
         <p role="alert" className="create-product-panel__error">
@@ -244,13 +260,18 @@ export default function ProductCommercialEditor({
       {message && <p role="status">{message}</p>}
 
       {!original ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void start()}
-        >
-          {busy ? "Cargando..." : "Editar producto"}
-        </button>
+        <div className={identityOnly ? "product-general-editor__intro" : undefined}>
+          {identityOnly && <p>Modifica nombre, categoría y descripción. Los códigos de identificación permanecen en solo lectura.</p>}
+          <button
+            type="button"
+            disabled={busy}
+            className={identityOnly ? "product-general-editor__edit wooly-button--secondary" : undefined}
+            onClick={() => void start()}
+          >
+            {identityOnly && <Pencil size={15} aria-hidden="true" />}
+            {busy ? "Cargando..." : "Editar producto"}
+          </button>
+        </div>
       ) : (
         <form
           className="create-product-panel"
@@ -261,31 +282,66 @@ export default function ProductCommercialEditor({
             className="create-product-panel__section"
             disabled={busy}
           >
-            <legend>Informacion comercial</legend>
+            <legend>{identityOnly ? "Datos comerciales editables" : "Informacion comercial"}</legend>
 
-            <p>
-              Codigo: <strong>{original.code ?? "Sin codigo"}</strong>
-              {" - Solo lectura"}
-            </p>
-
-            <div className="create-product-panel__grid">
-              <ProductIdentityFields
-                idPrefix="edit-product"
-                categories={categories}
-                categoryId={categoryId}
-                name={name}
-                description={description}
-                setCategoryId={setCategoryId}
-                setName={setName}
-                setDescription={setDescription}
-                autoFocus
-              />
-            </div>
+            {identityOnly ? (
+              <>
+                <div className="product-general-editor__locked">
+                  <Lock size={15} aria-hidden="true" />
+                  <div>
+                    <strong>Código interno: {original.code ?? "Sin código"}</strong>
+                    <p>Código interno, código de barras y SUNAT: solo lectura.</p>
+                  </div>
+                </div>
+                <div className="product-general-editor__fields">
+                  <div className="create-product-panel__field product-general-editor__name">
+                    <label htmlFor={`${fieldId}-name`}>Nombre comercial</label>
+                    <input id={`${fieldId}-name`} value={name} required
+                      autoFocus
+                      aria-invalid={!nameValid}
+                      aria-describedby={`${fieldId}-name-help`}
+                      onChange={event => setName(event.target.value)} />
+                    <p id={`${fieldId}-name-help`} className={!nameValid ? "is-invalid" : undefined}>
+                      {nameLength}/160 caracteres · mínimo 2
+                    </p>
+                  </div>
+                  <div className="create-product-panel__field product-general-editor__category">
+                    <label htmlFor={`${fieldId}-category`}>Categoría</label>
+                    <select id={`${fieldId}-category`} value={categoryId}
+                      aria-invalid={!categoryValid} onChange={event => setCategoryId(event.target.value)}>
+                      <option value="" disabled>Selecciona una categoría</option>
+                      {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="create-product-panel__field product-general-editor__description">
+                    <label htmlFor={`${fieldId}-description`}>Descripción comercial</label>
+                    <textarea id={`${fieldId}-description`} value={description} rows={4}
+                      aria-invalid={!descriptionValid}
+                      aria-describedby={`${fieldId}-description-help`}
+                      onChange={event => setDescription(event.target.value)} />
+                    <p id={`${fieldId}-description-help`} className={!descriptionValid ? "is-invalid" : undefined}>
+                      {descriptionLength}/4000 caracteres · opcional
+                    </p>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <p>Codigo: <strong>{original.code ?? "Sin codigo"}</strong>{" - Solo lectura"}</p>
+                <div className="create-product-panel__grid">
+                  <ProductIdentityFields
+                    idPrefix="edit-product" categories={categories} categoryId={categoryId}
+                    name={name} description={description} setCategoryId={setCategoryId}
+                    setName={setName} setDescription={setDescription} autoFocus
+                  />
+                </div>
+              </>
+            )}
           </fieldset>
 
           <div className="create-product-panel__actions">
             <span className="create-product-panel__actionsNote">
-              Edicion exclusiva de CORE TEST.
+              {identityOnly ? (busy ? "Procesando en CORE TEST…" : dirty ? "Cambios sin guardar · CORE TEST" : "Sin cambios · CORE TEST") : "Edicion exclusiva de CORE TEST."}
             </span>
 
             <button
@@ -297,10 +353,11 @@ export default function ProductCommercialEditor({
                 setMessage("");
               }}
             >
-              Cancelar
+              {identityOnly && <X size={15} aria-hidden="true" />}Cancelar
             </button>
 
-            <button type="submit" disabled={busy}>
+            <button type="submit" disabled={identityOnly ? !canSaveIdentity : busy}>
+              {identityOnly && <Save size={15} aria-hidden="true" />}
               {busy ? "Guardando..." : "Guardar cambios"}
             </button>
           </div>

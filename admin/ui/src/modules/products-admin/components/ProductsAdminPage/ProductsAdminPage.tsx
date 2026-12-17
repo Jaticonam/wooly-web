@@ -636,6 +636,7 @@ export default function ProductsAdminPage() {
           campaigns={campaigns}
           isReady={isReady}
           isCatalogEmpty={products.length === 0}
+          adaptiveRows
           viewMode={viewMode}
           density={density}
           columns={columns}

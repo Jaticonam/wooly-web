@@ -23,6 +23,7 @@ interface ProductAdminExplorerProps {
   columns?: ProductAdminColumnVisibility;
   isReady: boolean;
   isCatalogEmpty?: boolean;
+  adaptiveRows?: boolean;
   onSelectProduct: (product: Product) => void;
   onPublishProduct?: ((product: Product) => void) | undefined;
   publishingProductId?: string | null | undefined;
@@ -47,6 +48,7 @@ export default function ProductAdminExplorer({
   columns = DEFAULT_COLUMNS,
   isReady,
   isCatalogEmpty = false,
+  adaptiveRows = false,
   onSelectProduct,
   onPublishProduct,
   publishingProductId,
@@ -109,23 +111,26 @@ export default function ProductAdminExplorer({
 
   return (
     <section
-      className={`product-admin-explorer__list is-${density}`}
+      className={`product-admin-explorer__list is-${density}${adaptiveRows ? " is-adaptive" : ""}`}
       aria-label="Lista de productos"
     >
-      <header>
-        <span aria-hidden="true" />
-        <span>Producto</span>
-        <span>Categoría</span>
-        <span>Estado</span>
-        <span>Precio</span>
-        <span>Stock</span>
-        <span>Acciones</span>
-      </header>
+      {!adaptiveRows ? (
+        <header>
+          <span aria-hidden="true" />
+          <span>Producto</span>
+          <span>Categoría</span>
+          <span>Estado</span>
+          <span>Precio</span>
+          <span>Stock</span>
+          <span>Acciones</span>
+        </header>
+      ) : null}
 
       {products.map((product) => (
         <ProductAdminRow
           key={product.id}
           product={product}
+          adaptive={adaptiveRows}
           isSelected={selectedProductIds.has(product.id)}
           onSelect={() => onSelectProduct(product)}
           onPublish={onPublishProduct ? () => onPublishProduct(product) : undefined}

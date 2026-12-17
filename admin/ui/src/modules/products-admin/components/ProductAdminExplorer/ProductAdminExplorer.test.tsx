@@ -152,3 +152,54 @@ it("wires grid publication and disables every card while a publication is pendin
   rerender(<ProductAdminExplorer {...props} onPublishProduct={undefined} />);
   expect(screen.queryByRole("button",{name:/Publicar/})).not.toBeInTheDocument();
 });
+
+it("activa filas independientes solo cuando el host lo solicita y conserva el orden", () => {
+  const other = { ...product, id: "other", title: "Otro producto" };
+  const select = vi.fn(), toggle = vi.fn();
+  const props = { products: [other, product], campaigns: [], viewMode: "list" as const,
+    isReady: true, onSelectProduct: select, onToggleProductSelection: toggle,
+    selectedProductIds: new Set([product.id]) };
+  const { container, rerender } = render(<ProductAdminExplorer {...props} adaptiveRows />);
+  const list = screen.getByRole("region", { name: "Lista de productos" });
+  expect(list).toHaveClass("is-adaptive");
+  expect(list.querySelector("header")).toBeNull();
+  expect(screen.getAllByRole("heading", { level: 2 }).map(node => node.textContent)).toEqual([other.title, product.title]);
+  expect(screen.getByRole("button", { name: `Quitar ${product.title} de la selección` })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: `Seleccionar ${other.title}` }));
+  expect(toggle).toHaveBeenCalledExactlyOnceWith(other);
+  fireEvent.click(screen.getByRole("button", { name: `Abrir ${product.title}` }));
+  expect(select).toHaveBeenCalledExactlyOnceWith(product);
+  rerender(<ProductAdminExplorer {...props} />);
+  expect(container.querySelector(".product-admin-explorer__list > header")).not.toBeNull();
+  expect(container.querySelector(".is-adaptive-card")).toBeNull();
+});
+
+it("muestra ofertas y escalas verificadas y recupera imágenes fallidas en filas adaptativas", () => {
+  const draft = { ...product, status: "borrador", img: "/foto.jpg", price_1: 25, price_offer: 20, price_3: 18, price_12: 16 };
+  const props = { products: [draft], campaigns: [], viewMode: "list" as const,
+    adaptiveRows: true, isReady: true, onSelectProduct: vi.fn(), onPublishProduct: vi.fn() };
+  const { rerender } = render(<ProductAdminExplorer {...props} />);
+  expect(screen.getByText("Oferta")).toBeInTheDocument();
+  expect(screen.getByText("Normal")).toBeInTheDocument();
+  expect(screen.getByText("Mayor (3u)")).toBeInTheDocument();
+  expect(screen.getByText("Docena (12u)")).toBeInTheDocument();
+  fireEvent.error(screen.getByRole("img", { name: draft.title }));
+  expect(screen.getByRole("img", { name: `Imagen no disponible para ${draft.title}` })).toBeInTheDocument();
+  rerender(<ProductAdminExplorer {...props} products={[{ ...draft, img: "/nueva.jpg" }]} />);
+  expect(screen.getByRole("img", { name: draft.title })).toHaveAttribute("src", "/nueva.jpg");
+  rerender(<ProductAdminExplorer {...props} products={[{ ...draft, status: " Publicado " }]} />);
+  expect(screen.getByRole("button", { name: `Publicar ${draft.title}` })).toBeDisabled();
+});
+
+it("conserva selección y orden en las tres vistas con filas adaptativas habilitadas", () => {
+  const other = { ...product, id: "other", title: "Otro producto" };
+  const props = { products: [other, product], campaigns: [], adaptiveRows: true,
+    isReady: true, onSelectProduct: vi.fn(), onToggleProductSelection: vi.fn(),
+    selectedProductIds: new Set([product.id]) };
+  const { rerender } = render(<ProductAdminExplorer {...props} viewMode="grid" />);
+  for (const mode of ["grid", "list", "table"] as const) {
+    rerender(<ProductAdminExplorer {...props} viewMode={mode} />);
+    expect(screen.getByRole("button", { name: `Quitar ${product.title} de la selección` })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: `Seleccionar ${other.title}` })).toHaveAttribute("aria-pressed", "false");
+  }
+});

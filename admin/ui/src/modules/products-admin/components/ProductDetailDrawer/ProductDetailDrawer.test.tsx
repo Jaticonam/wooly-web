@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import ProductDetailDrawer from "./ProductDetailDrawer";
-import type { Campaign, Product } from "@wooly/contracts/types/product";
+import type { Campaign, Product, ProductMediaAsset } from "@wooly/contracts/types/product";
 
 const product: Product = {
   id: "technical-uuid", code: "CT-553", barcode: "00123", sunatCode: "10101501",
@@ -35,6 +35,52 @@ const renderDrawer = (item: Product = product) => render(
 );
 
 describe("ProductDetailDrawer", () => {
+  it("usa activos canónicos y permite consultar datos sin habilitar mutaciones", () => {
+    const primary: ProductMediaAsset = {
+      assetId: "asset-1", url: "https://example.com/canonical.jpg", thumbnailUrl: "https://example.com/thumb.jpg",
+      altText: "Principal canónica", role: "PRIMARY", position: 1, isPrimary: true,
+      origin: "MEDIA_ASSET", temporarySource: null, assetStatus: "ACTIVE",
+    };
+    const secondary: ProductMediaAsset = { ...primary, assetId: "asset-2", url: "https://example.com/secondary.jpg",
+      thumbnailUrl: null, altText: "Secundaria canónica", role: "GALLERY", position: 2, isPrimary: false,
+      origin: "TEMPORARY_LINK", temporarySource: "DROPBOX" };
+    renderDrawer({ ...product, media: { primary, gallery: [secondary, primary] } });
+    const gallery = screen.getByRole("group", { name: "Galería del producto" });
+    expect(within(gallery).getByRole("img", { name: "Principal canónica" })).toHaveAttribute("src", primary.url);
+    expect(within(gallery).getByRole("button", { name: "Ver imagen 1 (principal)" }).querySelector("img")).toHaveAttribute("src", primary.thumbnailUrl);
+    fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
+    const panel = screen.getByRole("tabpanel", { name: "Multimedia" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Seleccionar imagen 2" }));
+    expect(within(gallery).getByRole("img", { name: "Secundaria canónica" })).toHaveAttribute("src", secondary.url);
+    expect(within(panel).getByText("asset-2")).toBeVisible();
+    expect(within(panel).getByText("Enlace temporal · DROPBOX")).toBeVisible();
+    for (const action of ["Asociar imagen", "Definir principal", "Cambiar orden", "Desvincular imagen"]) {
+      expect(within(panel).getByRole("button", { name: action })).toBeDisabled();
+    }
+  });
+
+  it("no declara principal ni recupera imágenes legacy cuando CORE devuelve media vacío", () => {
+    renderDrawer({ ...product, media: { primary: null, gallery: [] } });
+    expect(screen.getByRole("img", { name: `Imagen no disponible para ${product.title}` })).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
+    expect(screen.getByText("Sin imagen principal.")).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Imágenes asociadas" })).not.toBeInTheDocument();
+  });
+
+  it("reintenta la URL principal cuando falla solamente la miniatura", () => {
+    const primary: ProductMediaAsset = {
+      assetId: "a", url: "https://example.com/a.jpg", thumbnailUrl: "https://example.com/thumb-a.jpg",
+      altText: "Canónica", role: "PRIMARY", position: 1, isPrimary: true,
+      origin: "MEDIA_ASSET", temporarySource: null, assetStatus: "ACTIVE",
+    };
+    renderDrawer({ ...product, media: { primary, gallery: [] } });
+    fireEvent.click(screen.getByRole("tab", { name: "Multimedia" }));
+    const image = screen.getByRole("button", { name: "Seleccionar imagen 1 principal" }).querySelector("img")!;
+    fireEvent.error(image);
+    expect(image).toHaveAttribute("src", primary.url);
+    expect(screen.getByRole("img", { name: "Canónica" })).toBeVisible();
+    expect(screen.getByText("Imagen principal registrada.")).toBeVisible();
+  });
   it("muestra controles bloqueados con diagnóstico sin montar editores", () => {
     render(<ProductDetailDrawer product={product} campaigns={campaigns} open onOpenChange={vi.fn()}
       editAccess={{ allowed: false, blockers: ["BRAND", "ORIGIN"] }}

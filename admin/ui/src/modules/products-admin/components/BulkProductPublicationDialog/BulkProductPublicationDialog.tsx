@@ -1,10 +1,11 @@
+import { PublicationProgress } from "../ProductPublicationDialog/PublicationProgress";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Loader2,
+
   PackageCheck,
   ShieldAlert,
 } from "lucide-react";
@@ -60,7 +61,10 @@ export default function BulkProductPublicationDialog({
 }: Props) {
   const [rows, setRows] = useState<Review[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [checked, setChecked] = useState(0);
+  const [activeProduct, setActiveProduct] = useState<Product | null>(null);
+  const [batchSize, setBatchSize] = useState(0);
   const [publishing, setPublishing] = useState(false);
   const [finished, setFinished] = useState(false);
   const [generalError, setGeneralError] = useState("");
@@ -73,6 +77,8 @@ export default function BulkProductPublicationDialog({
     setRows([]);
     setExpandedId(null);
     setLoading(true);
+    setChecked(0);
+    setBatchSize(0);
     setFinished(false);
     setGeneralError("");
 
@@ -113,6 +119,8 @@ export default function BulkProductPublicationDialog({
               stock: false,
               error: publicationErrorMessage(error),
             };
+          } finally {
+            if (active) setChecked(count => count + 1);
           }
         })
       );
@@ -150,7 +158,9 @@ export default function BulkProductPublicationDialog({
   const publishedCount = rows.filter(
     (row) => row.result === "published"
   ).length;
-  const pendingCount = rows.length - publishedCount;
+  const failedCount = rows.filter(row => row.result === "error").length;
+  const completed = publishedCount + failedCount;
+  const remaining = rows.length - batchSize;
 
   const updateCheck = (
     id: string,
@@ -179,6 +189,7 @@ export default function BulkProductPublicationDialog({
     if (approved.length === 0) return;
 
     publishingRef.current = true;
+    setBatchSize(approved.length);
     setPublishing(true);
     setGeneralError("");
 
@@ -187,6 +198,7 @@ export default function BulkProductPublicationDialog({
 
     try {
       for (const row of approved) {
+        setActiveProduct(row.product);
         const index = next.findIndex(
           (item) => item.product.id === row.product.id
         );
@@ -232,6 +244,7 @@ export default function BulkProductPublicationDialog({
         setRows([...next]);
       }
 
+      setActiveProduct(null);
       setFinished(true);
 
       if (publishedIds.length > 0) {
@@ -253,88 +266,52 @@ export default function BulkProductPublicationDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && !publishing) onClose();
+        if (!next && !publishingRef.current) onClose();
       }}
     >
-      <DialogContent
-        className="wooly-product-dialog flex max-h-[90vh] w-[calc(100vw-24px)] max-w-[760px] flex-col gap-0 overflow-hidden rounded-2xl border border-slate-200 p-0 shadow-2xl"
-        style={{
-          backgroundColor: "#ffffff",
-          color: "#0f172a",
-          opacity: 1,
-        }}
-      >
-        <DialogHeader className="shrink-0 border-b border-slate-200 bg-slate-50 px-5 py-4 text-left">
-          <DialogTitle className="flex items-center gap-2 text-base font-semibold text-slate-900">
-            <PackageCheck className="h-5 w-5" aria-hidden="true" />
-            Publicar seleccionados
-          </DialogTitle>
-          <DialogDescription className="text-xs text-slate-600">
-            Wooly · Revisión individual mediante JUNG CORE. Alcance fijo: {products.length} de {selectedCount} seleccionados; {selectedCount - products.length} ya publicados excluidos. {outsidePage} candidatos fuera de la página actual.
+      <DialogContent className="wooly-product-dialog wp-publish wp-bulk" data-busy={publishing}>
+        <DialogHeader className="wp-head">
+          <DialogTitle><PackageCheck aria-hidden="true" />Publicar seleccionados</DialogTitle>
+          <DialogDescription>
+            {products.length} de {selectedCount} seleccionados
+            {selectedCount > products.length && ` · ${selectedCount - products.length} ya publicados excluidos`}
+            {outsidePage > 0 && ` · ${outsidePage} fuera de esta página`}
           </DialogDescription>
         </DialogHeader>
-
-        <section
-          aria-label="Resumen de publicación"
-          className="grid shrink-0 grid-cols-3 gap-2 border-b border-slate-100 bg-white px-5 py-3"
-        >
-          <div className="rounded-lg bg-slate-100 px-3 py-2 text-center">
-            <strong className="block text-lg text-slate-900">
-              {rows.length || products.length}
-            </strong>
-            <span className="text-xs text-slate-600">
-              Seleccionados
-            </span>
-          </div>
-
-          <div className="rounded-lg bg-emerald-50 px-3 py-2 text-center">
-            <strong className="block text-lg text-emerald-800">
-              {finished ? publishedCount : eligibleCount}
-            </strong>
-            <span className="text-xs text-emerald-800">
-              {finished ? "Publicados" : "Autorizados"}
-            </span>
-          </div>
-
-          <div className="rounded-lg bg-amber-50 px-3 py-2 text-center">
-            <strong className="block text-lg text-amber-800">
-              {finished
-                ? pendingCount
-                : rows.length - eligibleCount}
-            </strong>
-            <span className="text-xs text-amber-800">
-              Por revisar
-            </span>
-          </div>
-        </section>
-
-        <div
-          className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-white px-5 py-3"
-          aria-label="Productos seleccionados"
-        >
+        <div className="wp-batch-summary">
           {loading ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 py-8 text-sm text-slate-600"
-            >
-              <Loader2
-                className="h-4 w-4 animate-spin"
-                aria-hidden="true"
-              />
-              Verificando productos en JUNG CORE…
-            </div>
-          ) : rows.map((row) => {
+            <PublicationProgress label="Verificando productos en JUNG CORE…" completed={checked} total={products.length} />
+          ) : <>
+            {publishing && (activeProduct ? (
+              <PublicationProgress label="Publicando en JUNG CORE…" completed={completed} total={batchSize}
+                detail={activeProduct.code || activeProduct.title} />
+            ) : <PublicationProgress label="Actualizando catálogo…" />)}
+            {finished && !publishing && (
+              <PublicationProgress tone={failedCount || remaining || generalError ? "warning" : "success"}
+                label={failedCount || remaining || generalError ? "Proceso finalizado con observaciones" : "Publicación completada"}
+                detail={failedCount ? "Verifica el catálogo antes de volver a publicar los productos sin confirmar." : undefined} />
+            )}
+            <section aria-label="Resumen de publicación" className="wp-counts">
+              <div><b>{batchSize ? batchSize - completed : rows.length}</b>{batchSize ? "En espera" : "En revisión"}</div>
+              <div><b>{batchSize ? publishedCount : eligibleCount}</b>{batchSize ? "Publicados" : "Autorizados"}</div>
+              <div><b>{batchSize ? remaining : rows.length - eligibleCount}</b>Por revisar</div>
+              {batchSize > 0 && <div><b>{failedCount}</b>Sin confirmar</div>}
+            </section>
+          </>}
+        </div>
+        <div className="wp-rows space-y-2" aria-label="Productos seleccionados">
+          {rows.map((row) => {
             const isExpanded = expandedId === row.product.id;
             const isBlocked = blocked(row);
             const imageRequired = needsImage(row);
             const stockRequired = needsStock(row);
             const warningsCount = row.readiness?.warnings.length ?? 0;
             const blockersCount = row.readiness?.blockers.length ?? 0;
-            const status =
+            const status = activeProduct?.id === row.product.id ? "Enviando" :
               row.result === "published"
                 ? "Publicado"
                 : row.result === "error"
-                  ? "Error"
+                  ? "Sin confirmar"
                   : isBlocked
                     ? "Bloqueado"
                     : eligible(row)
@@ -378,7 +355,7 @@ export default function BulkProductPublicationDialog({
                       "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium " +
                       (row.result === "published" || status === "Listo"
                         ? "bg-emerald-100 text-emerald-800"
-                        : status === "Bloqueado" || status === "Error"
+                        : status === "Bloqueado" || status === "Sin confirmar"
                           ? "bg-red-100 text-red-800"
                           : "bg-amber-100 text-amber-800")
                     }
@@ -544,7 +521,7 @@ export default function BulkProductPublicationDialog({
           ) : null}
         </div>
 
-        <DialogFooter className="shrink-0 border-t border-slate-200 bg-slate-50 px-5 py-4">
+        <DialogFooter className="wp-actions">
           <button
             type="button"
             className="wooly-button--neutral rounded-lg px-4 py-2 text-sm font-medium"
@@ -561,7 +538,7 @@ export default function BulkProductPublicationDialog({
               disabled={!catalogAvailable || loading || publishing || eligibleCount === 0}
               onClick={() => void publish()}
             >
-              {publishing
+              {loading ? "Verificando…" : publishing
                 ? "Publicando…"
                 : `Publicar ${eligibleCount} autorizados`}
             </button>

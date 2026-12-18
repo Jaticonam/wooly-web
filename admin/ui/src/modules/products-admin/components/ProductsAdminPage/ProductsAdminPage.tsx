@@ -30,7 +30,7 @@ import {
 } from "@/modules/admin-auth/services/AdminAuthClient";
 import { publicationErrorMessage } from "../../domain/PublicationFeedback";
 import { PRODUCT_EDIT_LOCAL_ORIGIN, PRODUCT_EDIT_TEST_BRAND, resolveProductEditAccess } from "../../domain/ProductEditAccess";
-import ProductPublicationDialog from "../ProductPublicationDialog/ProductPublicationDialog";
+import ProductPublicationDialog, { PublicationCheck } from "../ProductPublicationDialog/ProductPublicationDialog";
 import BulkProductPublicationDialog from "../BulkProductPublicationDialog/BulkProductPublicationDialog";
 import { getCampaignComputedStatus } from "@wooly/contracts/catalog/domain/CampaignRules";
 
@@ -216,6 +216,9 @@ export default function ProductsAdminPage() {
     product: Product;
     readiness: AdminPublicationReadiness;
   } | null>(null);
+  const reviewSequence = useRef(0);
+  const submittingRef = useRef(false);
+  const [publicationRefreshing, setPublicationRefreshing] = useState(false);
   const [publicationSubmitting, setPublicationSubmitting] = useState(false);
 
   // Permite reconsultar tras un fallo de catálogo, nunca saltar sesión, marca, rol u origen.
@@ -248,7 +251,8 @@ export default function ProductsAdminPage() {
   };
 
   const closePublicationReview = () => {
-    if (publicationSubmitting) return;
+    if (submittingRef.current) return;
+    reviewSequence.current++;
     setPublicationReview(null);
     setPublishingProductId(null);
     publishing.current = false;
@@ -262,12 +266,14 @@ export default function ProductsAdminPage() {
       return;
 
     publishing.current = true;
+    const sequence = ++reviewSequence.current;
     setPublishingProductId(product.id);
     setPublishError("");
     setPublishSuccess("");
 
     try {
       const response = await loadAdminProductPublicationReadiness(brandId, product.id);
+      if (sequence !== reviewSequence.current) return;
       if (!response.success || response.data.productId !== product.id) {
         throw new Error("No se pudo verificar la publicación del producto.");
       }
@@ -277,6 +283,7 @@ export default function ProductsAdminPage() {
         readiness: response.data,
       });
     } catch (error) {
+      if (sequence !== reviewSequence.current) return;
       setPublishError(
         publicationErrorMessage(error),
       );
@@ -286,9 +293,10 @@ export default function ProductsAdminPage() {
   };
 
   const confirmPublication = async (confirmations: AdminPublicationConfirmations) => {
-    if (!publicationReview || !brandId || publicationSubmitting || !canPublish ||
+    if (!publicationReview || !brandId || submittingRef.current || publishError || publicationSubmitting || !canPublish ||
         !products.some(product => product.id === publicationReview.product.id)) return;
 
+    submittingRef.current = true;
     setPublicationSubmitting(true);
     setPublishError("");
 
@@ -306,17 +314,20 @@ export default function ProductsAdminPage() {
       }
 
       setPublishSuccess(`${product.title}: publicación confirmada por JUNG CORE.`);
-      setPublicationReview(null);
+      setPublicationRefreshing(true);
       try {
         await reload();
       } catch {
         setPublishError("CORE confirmó la publicación, pero no se pudo actualizar el listado. Pulsa Actualizar productos para volver a cargarlo.");
       }
+      setPublicationReview(null);
     } catch (error) {
       setPublishError(
         publicationErrorMessage(error),
       );
     } finally {
+      submittingRef.current = false;
+      setPublicationRefreshing(false);
       setPublicationSubmitting(false);
       publishing.current = false;
       setPublishingProductId(null);
@@ -737,10 +748,16 @@ export default function ProductsAdminPage() {
           </nav>
         ) : null}
 
+        {publishingProductId && !publicationReview && !publicationSubmitting && (
+          <PublicationCheck name={products.find(item => item.id === publishingProductId)?.title ?? "Producto"}
+            cancel={closePublicationReview} />
+        )}
         {publicationReview ? (
           <ProductPublicationDialog
             open
             productName={publicationReview.product.title}
+            productCode={publicationReview.product.code}
+            refreshing={publicationRefreshing}
             readiness={publicationReview.readiness}
             submitting={publicationSubmitting}
             catalogAvailable={catalogActionsReady && canPublish}

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, CloudUpload, Pencil, ShieldAlert } from "lucide-react";
+import { PublicationProgress } from "./PublicationProgress";
 import { publicationReasonLabel } from "../../domain/PublicationFeedback";
 import {
   Dialog,
@@ -16,6 +18,8 @@ import type {
 interface ProductPublicationDialogProps {
   open: boolean;
   productName: string;
+  productCode?: string | null;
+  refreshing?: boolean;
   readiness: AdminPublicationReadiness;
   submitting: boolean;
   catalogAvailable?: boolean;
@@ -30,6 +34,8 @@ interface ProductPublicationDialogProps {
 export default function ProductPublicationDialog({
   open,
   productName,
+  productCode,
+  refreshing,
   readiness,
   submitting,
   catalogAvailable = true,
@@ -51,97 +57,86 @@ export default function ProductPublicationDialog({
   const needImage = readiness.requiredConfirmations.includes("useDefaultImage");
   const needStock = readiness.requiredConfirmations.includes("publishWithoutStock");
   const canConfirm =
-    !submitting && catalogAvailable &&
+    !submitting && !error && catalogAvailable &&
     readiness.blockers.length === 0 &&
     (!needImage || useDefaultImage) &&
     (!needStock || publishWithoutStock);
 
+  const blocked = readiness.blockers.length > 0;
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
-      <DialogContent className="wooly-product-dialog max-h-[90vh] max-w-[520px] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 shadow-2xl">
-        <DialogHeader className="border-b border-slate-100 bg-slate-50 px-6 py-5 text-left">
-          <DialogTitle className="text-lg font-semibold text-slate-900">Revisar publicación</DialogTitle>
-          <DialogDescription className="mt-1 break-words text-sm text-slate-600">{productName}</DialogDescription>
+    <Dialog open={open} onOpenChange={next => { if (!next && !submitting) onClose(); }}>
+      <DialogContent className="wooly-product-dialog wp-publish" data-busy={submitting}>
+        <DialogHeader className="wp-head">
+          <DialogTitle><CloudUpload aria-hidden="true" />Revisar publicación</DialogTitle>
+          <DialogDescription>{productCode && <b>{productCode}</b>}{productName}</DialogDescription>
         </DialogHeader>
-
-        <div className="space-y-4 px-6 py-5">{readiness.blockers.length > 0 ? (
-          <section aria-label="Problemas que impiden publicar" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
-            <h3 className="mb-2 font-semibold">Debes corregir lo siguiente</h3>
-            <ul className="list-disc pl-5">
-              {readiness.blockers.map((reason) => (
-                <li key={reason}>{publicationReasonLabel(reason)}</li>
-              ))}
-            </ul>
-          </section>
-        ) : (
-          <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-900">La información obligatoria está validada por JUNG CORE.</p>
-        )}
-
-        {readiness.warnings.length > 0 ? (
-          <section aria-label="Advertencias de publicación" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            <h3 className="mb-2 font-semibold">Advertencias</h3>
-            <ul className="list-disc pl-5">
-              {readiness.warnings.map((reason) => (
-                <li key={reason}>{publicationReasonLabel(reason)}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        {needImage ? (
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700">
-            <input
-              type="checkbox"
-              checked={useDefaultImage}
-              disabled={submitting}
-              onChange={(event) => setUseDefaultImage(event.target.checked)}
-            />
-            Publicar con imagen predeterminada
-          </label>
-        ) : null}
-
-        {needStock ? (
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700">
-            <input
-              type="checkbox"
-              checked={publishWithoutStock}
-              disabled={submitting}
-              onChange={(event) => setPublishWithoutStock(event.target.checked)}
-            />
-            Publicar aunque no exista stock disponible o verificado
-          </label>
-        ) : null}
-
-        {!catalogAvailable && !submitting ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">La lectura del catálogo no está disponible. Cancela y actualiza desde CORE antes de publicar.</p> : null}
-        {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
-
-        </div><DialogFooter className="border-t border-slate-100 bg-slate-50 px-6 py-4 sm:justify-end">
-          {onCorrect && (
-            readiness.blockers.length > 0 ||
-            readiness.warnings.length > 0
-          ) && (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={onCorrect}
-              className="wooly-button--secondary rounded-lg px-4 py-2 text-sm font-semibold"
-            >
-              Corregir producto
-            </button>
-          )}
-          <button type="button" disabled={submitting} onClick={onClose} className="wooly-button--neutral rounded-lg px-4 py-2.5 text-sm font-medium">
-            Cancelar
-          </button>
-          <button
-            type="button"
-            className="wooly-button--primary rounded-lg px-4 py-2.5 text-sm font-semibold"
-            disabled={!canConfirm}
-            onClick={() => onConfirm({ useDefaultImage, publishWithoutStock })}
-          >
-            {submitting ? "Publicando…" : "Confirmar publicación"}
+        <div className="wp-body">
+          {submitting ? (
+            <PublicationProgress label={refreshing ? "Actualizando catálogo…" : "Publicando en JUNG CORE…"}
+              detail={refreshing ? "Publicación confirmada por CORE." : "Esperando confirmación del producto."} />
+          ) : <>
+            {blocked ? (
+              <section className="wp-note" data-tone="danger" aria-label="Problemas que impiden publicar">
+                <ShieldAlert aria-hidden="true" />
+                <div><strong>Debes corregir lo siguiente</strong>
+                  {readiness.blockers.map(reason => <p key={reason}>{publicationReasonLabel(reason)}</p>)}
+                </div>
+              </section>
+            ) : (
+              <div className="wp-note" data-tone="success">
+                <CheckCircle2 aria-hidden="true" />Requisitos obligatorios validados por JUNG CORE
+              </div>
+            )}
+            {readiness.warnings.length > 0 && (
+              <section className="wp-note" data-tone="warning" aria-label="Advertencias de publicación">
+                <AlertTriangle aria-hidden="true" />
+                <div><strong>Advertencias</strong>
+                  {readiness.warnings.map(reason => <p key={reason}>{publicationReasonLabel(reason)}</p>)}
+                </div>
+              </section>
+            )}
+            {needImage && <label className="wp-check">
+              <input type="checkbox" disabled={blocked || !!error} checked={useDefaultImage}
+                onChange={event => setUseDefaultImage(event.target.checked)} />
+              Publicar con imagen predeterminada
+            </label>}
+            {needStock && <label className="wp-check">
+              <input type="checkbox" disabled={blocked || !!error} checked={publishWithoutStock}
+                onChange={event => setPublishWithoutStock(event.target.checked)} />
+              Publicar aunque no exista stock disponible o verificado
+            </label>}
+            {!catalogAvailable && <p role="status">La lectura del catálogo no está disponible. Cancela y actualiza desde CORE antes de publicar.</p>}
+            {error && <div role="alert" className="wp-note" data-tone="danger">
+              <ShieldAlert aria-hidden="true" /><div>{error}<p>Actualiza el listado antes de volver a publicar.</p></div>
+            </div>}
+          </>}
+        </div>
+        <DialogFooter className="wp-actions">
+          {onCorrect && !submitting && (blocked || readiness.warnings.length > 0) &&
+            <button type="button" className="wp-correct" onClick={onCorrect}><Pencil size={14} aria-hidden="true" />Corregir producto</button>}
+          <button type="button" disabled={submitting} onClick={onClose}>Cancelar</button>
+          <button type="button" className="wooly-button--primary" disabled={!canConfirm}
+            onClick={() => onConfirm({ useDefaultImage, publishWithoutStock })}>
+            {!submitting && <CloudUpload size={16} aria-hidden="true" />}
+            {submitting ? refreshing ? "Actualizando…" : "Publicando…" : "Confirmar publicación"}
           </button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
+}
+
+export function PublicationCheck({ name, cancel }: { name: string; cancel: () => void }) {
+  return <Dialog open onOpenChange={next => { if (!next) cancel(); }}>
+    <DialogContent className="wooly-product-dialog wp-publish">
+      <DialogHeader className="wp-head">
+        <DialogTitle><CloudUpload aria-hidden="true" />Preparando publicación</DialogTitle>
+        <DialogDescription>{name}</DialogDescription>
+      </DialogHeader>
+      <div className="wp-body">
+        <PublicationProgress label="Verificando requisitos en JUNG CORE…" />
+      </div>
+      <DialogFooter className="wp-actions"><button type="button" onClick={cancel}>Cancelar</button></DialogFooter>
+    </DialogContent>
+  </Dialog>;
 }

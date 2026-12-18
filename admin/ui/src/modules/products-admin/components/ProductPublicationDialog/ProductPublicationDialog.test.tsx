@@ -75,3 +75,15 @@ describe("PUB-01.9C publication dialog", () => {
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 });
+
+it("prevents dismissal and duplicate submission while CORE responds", () => {
+  const onClose = vi.fn();
+  const onConfirm = vi.fn();
+  render(<ProductPublicationDialog open productName="Producto" submitting
+    readiness={{ ...base, ready: true }} onClose={onClose} onConfirm={onConfirm} />);
+  expect(screen.getByRole("progressbar")).not.toHaveAttribute("value");
+  fireEvent.click(screen.getByRole("button", { name: /Publicando/ }));
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(onConfirm).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+});

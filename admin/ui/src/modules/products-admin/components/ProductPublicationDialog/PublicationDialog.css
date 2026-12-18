@@ -1,0 +1,85 @@
+.wooly-product-dialog.wp-publish {
+  display: flex; flex-direction: column; gap: 0;
+  width: min(530px, calc(100vw - 24px)); max-width: none;
+  max-height: 92vh; max-height: 92dvh; overflow: hidden;
+  background: white; color: var(--wooly-ui-ink);
+  padding: 0; border: 1px solid var(--wooly-ui-border); border-radius: 18px;
+  box-shadow: 0 20px 70px #10263c38;
+  font: 500 13px/1.5 Inter, system-ui, sans-serif;
+}
+.wp-publish.wp-bulk { width: min(748px, calc(100vw - 24px)); }
+.wp-publish > button.absolute { top: 14px; right: 14px; padding: 7px; border-radius: 50%; }
+.wp-publish > button.absolute:hover { background: var(--wooly-ui-brand-soft); }
+.wp-publish[data-busy=true] > button.absolute { display: none; }
+.wp-publish .wp-head {
+  position: relative; display: block; text-align: left; flex: none;
+  padding: 19px 48px 18px 76px; background: linear-gradient(110deg,#edf9fb,white 88%);
+  border-bottom: 1px solid var(--wooly-ui-border);
+}
+.wp-head h2 { font: 750 18px/1.35 "Plus Jakarta Sans",system-ui,sans-serif; letter-spacing: -.035em; }
+.wp-head h2 svg { position: absolute; left: 20px; top: 18px; width: 42px; height: 42px; padding: 10px; border-radius: 13px; background: var(--wooly-ui-brand); color: white; }
+.wp-head p { color: var(--wooly-ui-muted); font-size: 13px; overflow-wrap: anywhere; max-height: 15vh; overflow: auto; }
+.wp-head b { color: var(--wooly-ui-brand-strong); margin-right: 8px; }
+.wp-body, .wp-rows { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px; }
+.wp-body { display: grid; gap: 12px; }
+.wp-note, .wp-progress, .wp-check { border-radius: 11px; padding: 12px 14px; overflow-wrap: anywhere; }
+.wp-note, .wp-check, .wp-progress > div, .wp-actions button { display: flex; gap: 9px; align-items: center; }
+.wp-note { align-items: flex-start; }
+.wp-note svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.wp-note p, .wp-progress p { margin-top: 3px; }
+.wp-publish [data-tone=success] { background: var(--wooly-ui-success-bg); color: var(--wooly-ui-success-text); }
+.wp-publish [data-tone=warning] { background: var(--wooly-ui-warning-bg); color: var(--wooly-ui-warning-text); }
+.wp-publish [data-tone=danger] { background: var(--wooly-ui-danger-bg); color: var(--wooly-ui-danger-text); }
+.wp-check { border: 1px solid var(--wooly-ui-border); cursor: pointer; }
+.wp-check:has(:checked) { background: var(--wooly-ui-brand-faint); border-color: var(--wooly-ui-brand); }
+.wp-publish input[type=checkbox] { width: 17px; height: 17px; flex: none; accent-color: var(--wooly-ui-brand); }
+.wp-publish .wp-actions { flex: none; gap: 8px; padding: 14px 20px; background: #f8fafc; border-top: 1px solid var(--wooly-ui-border); }
+.wp-publish .wp-actions button {
+  margin: 0; justify-content: center; border-radius: 9px; border: 1px solid var(--wooly-ui-border);
+  background: white; color: var(--wooly-ui-ink); font: inherit; font-weight: 600; min-height: 40px; padding: 9px 12px;
+}
+.wp-actions button.wp-correct { margin-right: auto; padding-inline: 4px; border-color: transparent; color: var(--wooly-ui-brand-strong); background: transparent; }
+.wp-actions button.wooly-button--primary { color: white; background: var(--wooly-ui-brand-strong); border-color: transparent; }
+.wp-actions button:hover:enabled { border-color: var(--wooly-ui-brand); background: var(--wooly-ui-brand-soft); color: var(--wooly-ui-brand-strong); }
+.wp-actions button.wooly-button--primary:hover:enabled { color: white; background: var(--wooly-ui-brand); }
+.wp-actions button:disabled { cursor: not-allowed; background: #e5ebf0; color: #526579; border-color: transparent; }
+.wp-publish :focus-visible { outline: 2px solid var(--wooly-ui-focus); outline-offset: 2px; }
+.wp-progress { background: var(--wooly-ui-brand-soft); color: var(--wooly-ui-brand-strong); }
+.wp-progress svg { flex: none; }
+.wp-progress b { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wp-progress progress { appearance: none; display: block; width: 100%; height: 5px; border: none; border-radius: 6px; background: #c7e6ed; overflow: hidden; margin-top: 12px; accent-color: var(--wooly-ui-brand); }
+.wp-progress progress::-webkit-progress-bar { background: transparent; }
+.wp-progress progress::-webkit-progress-value { background: var(--wooly-ui-brand); }
+.wp-progress progress:indeterminate { background: linear-gradient(90deg,#c7e6ed 30%,#087f9c 50%,#c7e6ed 70%) 0 0 / 260% 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .wp-progress[data-tone=working] svg { animation: wp-spin .9s linear infinite; }
+  .wp-progress progress:indeterminate { animation: wp-flow 1.6s ease-in-out infinite alternate; }
+}
+@keyframes wp-spin { to { transform: rotate(360deg); } }
+@keyframes wp-flow { to { background-position: 100% 0; } }
+.wp-batch-summary { flex: none; padding: 14px 20px 0; }
+.wp-counts { display: flex; gap: 6px; text-align: center; font-size: 12px; }
+.wp-progress + .wp-counts { margin-top: 10px; }
+.wp-counts div { flex: 1; border-radius: 10px; padding: 7px 3px; background: var(--wooly-ui-workspace); }
+.wp-counts b { font-size: 18px; display: block; }
+.wp-counts div:nth-child(2) { background: var(--wooly-ui-success-bg); color: var(--wooly-ui-success-text); }
+.wp-counts div:nth-child(3) { background: var(--wooly-ui-warning-bg); color: var(--wooly-ui-warning-text); }
+.wp-counts div:nth-child(4) { background: var(--wooly-ui-danger-bg); color: var(--wooly-ui-danger-text); }
+.wp-rows:empty { padding: 7px; }
+.wp-rows button[aria-expanded=true] { background: var(--wooly-ui-brand-faint); }
+@media (max-width: 560px) {
+  .wp-publish .wp-head { padding: 15px 42px 14px 58px; }
+  .wp-head h2 { font-size: 16px; }
+  .wp-head h2 svg { left: 13px; top: 15px; width: 35px; height: 35px; padding: 8px; }
+  .wp-publish .wp-actions { display: grid; grid-template-columns: 1fr 1.6fr; padding: 12px; }
+  .wp-actions button.wp-correct, .wp-actions button:only-child { grid-column: 1/-1; width: 100%; }
+  .wp-actions button.wooly-button--primary { padding-inline: 6px; }
+  .wp-body, .wp-rows { padding: 12px; }
+  .wp-batch-summary { padding: 12px 12px 0; }
+  .wp-counts { font-size: 11px; gap: 3px; }
+  .wp-counts div { min-width: 0; overflow-wrap: anywhere; }
+}
+@media (max-height: 540px) {
+  .wooly-product-dialog.wp-publish { overflow-y: auto; }
+  .wp-body, .wp-rows { flex: none; overflow: visible; }
+}

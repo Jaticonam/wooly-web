@@ -93,6 +93,7 @@ it("aísla campañas, incluye resultados no visibles y permite revisar sin perde
   fireEvent.change(screen.getByLabelText("Buscar producto"), { target:{value:"F24"} });
   fireEvent.click(screen.getByText("Seleccionar campaña completa (25)"));
   expect(screen.getByText(/25 seleccionados · 5 fuera/)).toBeVisible();
+  expect(screen.getByLabelText("Ver producto F0").querySelector("svg")).toBeVisible();
   fireEvent.click(screen.getByLabelText("Ver producto F0"));
   expect(screen.getByText("Ramo para regalo")).toBeVisible();
   expect(screen.getByText("Imagen no disponible")).toBeVisible();

@@ -1,3 +1,4 @@
+import ProductCategoryPlaceholder from "../products-admin/components/ProductCategoryPlaceholder";
 import { useState } from "react";
 import { ImageOff } from "lucide-react";
 import AdminModal from "../admin/components/AdminModal/AdminModal";
@@ -8,13 +9,25 @@ export function belongsToCampaign(product: ProtectedProduct, id: string) {
   return Array.isArray(product.campaigns) && product.campaigns.some(link => link?.campaignId === id);
 }
 
+function productImages(item: ProtectedProduct) {
+  return [item.media.primary?.url ? item.media.primary : item.image, ...[...item.media.gallery].sort((a,b) => a.position - b.position)]
+    .filter(image => !!image?.url);
+}
+
+export function OfferThumbnail({ item }: { item: ProtectedProduct }) {
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const url = productImages(item)[0]?.url;
+  return url && url !== failedUrl
+    ? <img src={url} alt="" loading="lazy" onError={() => setFailedUrl(url)} />
+    : <ProductCategoryPlaceholder category={item.category?.name ?? ""} />;
+}
+
 export default function OfferProductPreview({ item, campaigns, close }: {
   item: ProtectedProduct; campaigns: string[]; close: () => void;
 }) {
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState(false);
-  const images = [item.media.primary ?? item.image, ...[...item.media.gallery].sort((a,b) => a.position - b.position)]
-    .filter(image => !!image?.url);
+  const images = productImages(item);
   const current = images[index];
   const format = (n: number) => (item.pricing.currency === "PEN" ? "S/" : item.pricing.currency ?? "") + " " + n.toFixed(2);
   return <AdminModal open size="compact" title="Vista rápida" onClose={close}>

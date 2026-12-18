@@ -121,7 +121,7 @@
 
 .wo-pick { gap:4px; min-width:0; }
 .wo-pick span { min-width:0; }
-.wo-pick .wo-hit, .wo-pick .wo-eye {
+.wo-pick .wo-hit, .wo-pick .wo-thumb {
   display:grid; place-items:center; flex:none; width:30px; min-height:34px;
   padding:0; cursor:pointer; background:transparent; border-color:transparent;
 }
@@ -139,7 +139,7 @@
 }
 .wo-photo img { width:100%; height:min(34vh,300px); object-fit:contain; }
 @container (max-width:780px) {
-  .wo-pick .wo-hit,.wo-pick .wo-eye { width:32px; min-height:40px; }
+  .wo-pick .wo-hit { width:32px; min-height:40px; }
   .wo-tools label { flex-basis:100%; }
 }
 @container (max-width:500px) {
@@ -148,3 +148,10 @@
   .wo-tools select:first-of-type { order:1; }
   .wo-campaign button { width:100%; }
 }
+.wo-pick .wo-thumb {
+  width:40px; height:40px; margin-right:4px; overflow:hidden; border:0;
+  background:var(--soft);
+}
+.wo-thumb img { width:100%; height:100%; object-fit:cover; }
+.wo-thumb svg { width:20px; height:20px; }
+.wo-pick .wo-thumb:is(:hover,:focus-visible) { outline:2px solid var(--brand); outline-offset:1px; }

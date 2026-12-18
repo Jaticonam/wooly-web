@@ -1,10 +1,10 @@
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
-import { BadgePercent, CalendarClock, CircleCheck, Clock3, Eye, RefreshCw, Search } from "lucide-react";
+import { BadgePercent, CalendarClock, CircleCheck, Clock3, RefreshCw, Search } from "lucide-react";
 import AdminShell from "../admin/components/AdminShell/AdminShell";
 import { useAdminAuth } from "../admin-auth/context/AdminAuthContext";
 import { resolveAdminCoreUrl } from "../admin-auth/services/AdminAuthClient";
-import OfferProductPreview, { belongsToCampaign } from "./OfferProductPreview";
+import OfferProductPreview, { belongsToCampaign, OfferThumbnail } from "./OfferProductPreview";
 import { loadProtectedBrandProducts, type ProtectedProduct } from "../products-admin/integrations/JungCoreProtectedProducts";
 import { PRODUCT_EDIT_LOCAL_ORIGIN, PRODUCT_EDIT_TEST_BRAND, resolveProductEditAccess } from "../products-admin/domain/ProductEditAccess";
 import { baseOf, higherTiers, lima, money, stateOf, states, type Item } from "./offers";
@@ -165,8 +165,8 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
               <div className="wo-pick">
                 <label className="wo-hit"><input type="checkbox" aria-label={`Seleccionar ${item.code || item.name}`} checked={checked.has(item.id)}
                   onChange={e => toggle([item], e.target.checked)} /></label>
-                <button type="button" className="wo-eye" title="Vista rápida" aria-label={`Ver producto ${item.code || item.name}`}
-                  onClick={() => setPreview(item)}><Eye size={17} aria-hidden="true" /></button>
+                <button type="button" className="wo-thumb" title="Vista rápida" aria-label={`Ver producto ${item.code || item.name}`}
+                  onClick={() => setPreview(item)}><OfferThumbnail item={item} /></button>
                 <span><strong>{item.name}</strong><small>{item.code} · {item.status === "PUBLISHED" ? "Publicado" : item.status === "DRAFT" ? "Borrador" : item.status}</small></span></div>
               <div><small className="wo-mobile">Regular</small>{base ? fmt(base) : "Sin precio"}</div>
               <div><small className="wo-mobile">Oferta</small><b>{offer ? fmt(offer.unitPrice) : "—"}</b>

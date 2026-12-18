@@ -9,8 +9,22 @@ const session = vi.mocked(loadAdminSession);
 const config = vi.mocked(loadBrandAdminConfiguration);
 const proxy = vi.mocked(resolveAdminCoreUrl);
 const input = { brandId: PRODUCT_EDIT_TEST_BRAND, categoryId: "c", code: "001Ab", name: " Ramo   nuevo ", barcode: "001" };
-const auth = (role = "ADMIN", brandId = PRODUCT_EDIT_TEST_BRAND) => ({ authenticated: true, accesses: [{ role, brand: { id: brandId, slug: "wooly" } }] }) as Awaited<ReturnType<typeof loadAdminSession>>;
-const configuration = { success: true, data: { brandId: PRODUCT_EDIT_TEST_BRAND, categories: [{ id: "c", name: "Flores", status: "ACTIVE" }], defaultPriceList: { id: "list", name: "Lista", currency: "PEN" } } } as Awaited<ReturnType<typeof loadBrandAdminConfiguration>>;
+const auth = (role = "ADMIN", brandId = PRODUCT_EDIT_TEST_BRAND): Awaited<ReturnType<typeof loadAdminSession>> => ({
+  authenticated: true,
+  user: { id: "test", displayName: "Admin Test" },
+  session: { expiresAt: "2099-01-01T00:00:00Z" },
+  accesses: [{ role, brand: { id: brandId, slug: "wooly", code: "WOOLY", name: "Wooly" } }],
+});
+const configuration: Awaited<ReturnType<typeof loadBrandAdminConfiguration>> = {
+  success: true, message: "OK",
+  data: {
+    brandId: PRODUCT_EDIT_TEST_BRAND, publicationPolicy: {}, publicationPolicySource: "TEST",
+    inventoryLocations: [], campaigns: [], badgeDefinitions: [],
+    categories: [{ id: "c", name: "Flores", code: "F", slug: "flores", status: "ACTIVE",
+      description: null, priority: 1, ogMediaAssetId: null, ogMediaAsset: null }],
+    defaultPriceList: { id: "list", name: "Lista", currency: "PEN" },
+  },
+};
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   vi.resetAllMocks();

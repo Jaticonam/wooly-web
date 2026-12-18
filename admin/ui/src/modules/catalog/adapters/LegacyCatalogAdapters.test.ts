@@ -224,8 +224,11 @@ describe(
                   unitPrice: 10,
                 },
                 {
-                  id: "price-6",
-                  minimumQuantity: 6,
+                  id: "price-6", minimumQuantity: 6, unitPrice: 9,
+                },
+                {
+                  id: "price-7",
+                  minimumQuantity: 7,
                   unitPrice: 8.5,
                 },
               ],
@@ -243,11 +246,13 @@ describe(
           result.product.price_1,
         ).toBe(10);
 
+        expect(result.product.price_6).toBe(9);
+
         expect(
           result.unsupportedVolumePrices,
         ).toEqual([
           expect.objectContaining({
-            minimumQuantity: 6,
+            minimumQuantity: 7,
             unitPrice: 8.5,
           }),
         ]);

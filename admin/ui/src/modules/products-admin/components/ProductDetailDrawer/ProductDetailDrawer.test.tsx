@@ -327,7 +327,7 @@ describe("ProductDetailDrawer", () => {
       expect(review).toBeDisabled();
       fireEvent.click(review);
       expect(onPublish).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "Cerrar", exact: true }));
+      fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
       expect(confirm).toHaveBeenCalledOnce();
       expect(onOpenChange).not.toHaveBeenCalled();
       confirm.mockReturnValue(true);

@@ -1005,7 +1005,7 @@ it("abre el perfil real del alta confirmada tras recargar el catálogo, sin publ
     fireEvent.change(form.getByLabelText("Código",{exact:true}),{target:{value:created.code}});
     fireEvent.change(form.getByLabelText("Nombre",{exact:true}),{target:{value:created.name}});
     fireEvent.change(form.getByLabelText("Categoría",{exact:true}),{target:{value:"c"}});
-    fireEvent.click(form.getByRole("button",{name:"Crear producto",exact:true}));
+    fireEvent.click(form.getByRole("button",{name:"Crear producto"}));
     const profile=await screen.findByRole("dialog",{name:created.name});
     const summary=within(within(profile).getByRole("region",{name:"Resumen operativo"}));
     expect(summary.getByText("Dato leído de CORE")).toBeVisible();

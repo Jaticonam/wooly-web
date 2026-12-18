@@ -7,6 +7,7 @@ import { resolveAdminCoreUrl } from "../admin-auth/services/AdminAuthClient";
 import { loadProtectedBrandProducts } from "../products-admin/integrations/JungCoreProtectedProducts";
 import { PRODUCT_EDIT_LOCAL_ORIGIN, PRODUCT_EDIT_TEST_BRAND, resolveProductEditAccess } from "../products-admin/domain/ProductEditAccess";
 import { baseOf, higherTiers, lima, money, stateOf, states, type Item } from "./offers";
+import BulkOffersDialog from "./BulkOffersDialog";
 import OfferEditor from "./OfferEditor";
 import "./Offers.css";
 
@@ -39,6 +40,8 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
   const [filter, setFilter] = useState("Todos");
   const [category, setCategory] = useState("");
   const [selected, setSelected] = useState<Item | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [batch, setBatch] = useState<Item[] | null>(null);
   const [limit, setLimit] = useState(pageSize);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
@@ -54,6 +57,7 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
   }, [brand, version]);
 
   function refresh(message: string) {
+    setBatch(null); setChecked(new Set());
     setSelected(null); setNotice(message); setItems([]); setFailed(false);
     setLoading(true); setVersion(v => v + 1);
     if (message) setFilter("Todos");
@@ -78,6 +82,19 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
     fold([i.name, i.code].join(" ")).includes(fold(query.trim())));
   const rows = matches.filter(i => filter === "Todos" || stateOf(i, now) === filter)
     .sort((a,b) => Number(!!b.offer) - Number(!!a.offer) || a.name.localeCompare(b.name, "es"));
+  const visible = rows.slice(0, limit);
+  const chosen = items.filter(item => checked.has(item.id));
+  const hiddenCount = chosen.length - visible.filter(item => checked.has(item.id)).length;
+  function toggle(group: Item[], selected: boolean) {
+    setChecked(previous => {
+      const next = new Set(previous);
+      for (const item of group) {
+        if (selected) next.add(item.id);
+        else next.delete(item.id);
+      }
+      return next;
+    });
+  }
   function choose(s: string) { setFilter(s); setLimit(pageSize); }
 
   return <AdminShell title="Ofertas" subtitle="Gestión comercial">
@@ -105,15 +122,30 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
               <option value="Todos">Estados</option>{states.map(s => <option key={s}>{s}</option>)}
             </select>
           </div>
+          <div className="wo-selection">
+            <label><input type="checkbox" disabled={!visible.length}
+              ref={el => { if (el) el.indeterminate = visible.some(i => checked.has(i.id)) && !visible.every(i => checked.has(i.id)); }}
+              checked={!!visible.length && visible.every(i => checked.has(i.id))}
+              onChange={e => toggle(visible, e.target.checked)} /> Visibles ({visible.length})</label>
+            <button disabled={!rows.length || rows.every(i => checked.has(i.id))} onClick={() => toggle(rows, true)}>
+              Seleccionar resultados ({rows.length})
+            </button>
+            <span>{chosen.length} seleccionados{hiddenCount > 0 && ` · ${hiddenCount} fuera de la vista`}</span>
+            {!!chosen.length && <button onClick={() => setChecked(new Set())}>Limpiar</button>}
+            <button className="wo-main" disabled={!chosen.length} onClick={() => setBatch(chosen)}>Ofertas masivas</button>
+          </div>
           <div className="wo-row wo-head"><span>Producto · Publicación</span><span>Regular</span><span>Oferta</span><span>Vigencia</span><span>Estado</span><span>Acción</span></div>
-          {rows.slice(0,limit).map(item => {
+          {visible.map(item => {
             const state = stateOf(item, now);
             const base = baseOf(item);
             const offer = item.offer;
             const pen = item.pricing.currency === "PEN";
             const fmt = (v: number) => pen ? money(v) : [item.pricing.currency, v.toFixed(2)].join(" ");
-            return <article className="wo-row" key={item.id}>
-              <div><strong>{item.name}</strong><small>{item.code} · {item.status === "PUBLISHED" ? "Publicado" : item.status === "DRAFT" ? "Borrador" : item.status}</small></div>
+            return <article className="wo-row" data-selected={checked.has(item.id)} key={item.id}>
+              <div className="wo-pick">
+                <input type="checkbox" aria-label={`Seleccionar ${item.code || item.name}`} checked={checked.has(item.id)}
+                  onChange={e => toggle([item], e.target.checked)} />
+                <span><strong>{item.name}</strong><small>{item.code} · {item.status === "PUBLISHED" ? "Publicado" : item.status === "DRAFT" ? "Borrador" : item.status}</small></span></div>
               <div><small className="wo-mobile">Regular</small>{base ? fmt(base) : "Sin precio"}</div>
               <div><small className="wo-mobile">Oferta</small><b>{offer ? fmt(offer.unitPrice) : "—"}</b>
                 {offer && base > offer.unitPrice && <small>−{((base-offer.unitPrice)*100/base).toFixed(1)}%</small>}</div>
@@ -128,6 +160,8 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
           {rows.length > limit && <button className="wo-more" onClick={() => setLimit(v => v + pageSize)}>Ver más · {limit} de {rows.length}</button>}
         </section>
       </>}
+      {batch && <BulkOffersDialog brand={brand} items={batch} editable={editable}
+        close={() => setBatch(null)} refresh={() => refresh("")} />}
       {selected && <OfferEditor item={selected} brand={brand} editable={editable} close={() => setSelected(null)} refresh={refresh} />}
     </main>
   </AdminShell>;

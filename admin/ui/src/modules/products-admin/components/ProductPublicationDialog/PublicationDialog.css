@@ -38,7 +38,7 @@
   margin: 0; justify-content: center; border-radius: 9px; border: 1px solid var(--wooly-ui-border);
   background: white; color: var(--wooly-ui-ink); font: inherit; font-weight: 600; min-height: 40px; padding: 9px 12px;
 }
-.wp-actions button.wp-correct { margin-right: auto; padding-inline: 4px; border-color: transparent; color: var(--wooly-ui-brand-strong); background: transparent; }
+.wp-actions button.wp-correct { white-space: normal; line-height: 1.2; height: auto; margin-right: auto; padding-inline: 4px; border-color: transparent; color: var(--wooly-ui-brand-strong); background: transparent; }
 .wp-actions button.wooly-button--primary { color: white; background: var(--wooly-ui-brand-strong); border-color: transparent; }
 .wp-actions button:hover:enabled { border-color: var(--wooly-ui-brand); background: var(--wooly-ui-brand-soft); color: var(--wooly-ui-brand-strong); }
 .wp-actions button.wooly-button--primary:hover:enabled { color: white; background: var(--wooly-ui-brand); }

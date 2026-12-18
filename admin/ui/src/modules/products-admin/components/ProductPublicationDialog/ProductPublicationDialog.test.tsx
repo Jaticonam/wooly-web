@@ -88,10 +88,17 @@ it("prevents dismissal and duplicate submission while CORE responds", () => {
   expect(onClose).not.toHaveBeenCalled();
 });
 
-it("explains missing or duplicate merchandising without allowing publication", () => {
+it("keeps warnings visible but hides exceptions until merchandising is resolved", () => {
+  const onCorrect = vi.fn();
   render(<ProductPublicationDialog open productName="Producto" submitting={false}
-    readiness={{ ...base, blockers: ["MERCHANDISING_MISSING"] }}
-    onClose={vi.fn()} onConfirm={vi.fn()} />);
-  expect(screen.getByText(/Registrar merchandising.*duplicados/)).toBeInTheDocument();
+    readiness={{ ...base, blockers: ["MERCHANDISING_MISSING"],
+      warnings: ["PUBLIC_MEDIA_MISSING", "INVENTORY_MISSING"],
+      requiredConfirmations: ["useDefaultImage", "publishWithoutStock"] }}
+    onClose={vi.fn()} onConfirm={vi.fn()} onCorrect={onCorrect} />);
+  expect(screen.getByText(/Revisa la configuración comercial/)).toBeInTheDocument();
+  expect(screen.getByText(/No hay inventario registrado/)).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Confirmar publicación" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Revisar configuración comercial" }));
+  expect(onCorrect).toHaveBeenCalledTimes(1);
 });

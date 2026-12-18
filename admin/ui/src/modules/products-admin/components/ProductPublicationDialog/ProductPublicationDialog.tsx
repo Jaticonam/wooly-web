@@ -95,13 +95,13 @@ export default function ProductPublicationDialog({
                 </div>
               </section>
             )}
-            {needImage && <label className="wp-check">
-              <input type="checkbox" disabled={blocked || !!error} checked={useDefaultImage}
+            {!blocked && needImage && <label className="wp-check">
+              <input type="checkbox" disabled={!!error} checked={useDefaultImage}
                 onChange={event => setUseDefaultImage(event.target.checked)} />
               Publicar con imagen predeterminada
             </label>}
-            {needStock && <label className="wp-check">
-              <input type="checkbox" disabled={blocked || !!error} checked={publishWithoutStock}
+            {!blocked && needStock && <label className="wp-check">
+              <input type="checkbox" disabled={!!error} checked={publishWithoutStock}
                 onChange={event => setPublishWithoutStock(event.target.checked)} />
               Publicar aunque no exista stock disponible o verificado
             </label>}
@@ -113,7 +113,9 @@ export default function ProductPublicationDialog({
         </div>
         <DialogFooter className="wp-actions">
           {onCorrect && !submitting && (blocked || readiness.warnings.length > 0) &&
-            <button type="button" className="wp-correct" onClick={onCorrect}><Pencil size={14} aria-hidden="true" />Corregir producto</button>}
+            <button type="button" className="wp-correct" onClick={onCorrect}><Pencil size={14} aria-hidden="true" />
+              {readiness.blockers.includes("MERCHANDISING_MISSING") ? "Revisar configuración comercial" : "Corregir producto"}
+            </button>}
           <button type="button" disabled={submitting} onClick={onClose}>Cancelar</button>
           <button type="button" className="wooly-button--primary" disabled={!canConfirm}
             onClick={() => onConfirm({ useDefaultImage, publishWithoutStock })}>

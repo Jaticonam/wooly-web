@@ -11,7 +11,7 @@ const LABELS: Record<string, string> = {
   INVENTORY_OUT_OF_STOCK: "No hay existencias disponibles.",
   INVENTORY_SOURCE_UNAVAILABLE: "No se pudo consultar el inventario.",
   PUBLIC_MEDIA_MISSING: "No existe una imagen pública válida.",
-  MERCHANDISING_MISSING: "CORE requiere un único registro de merchandising. En Comercial, usa «Registrar merchandising» si falta. Si ya existe, solicita revisar posibles duplicados.",
+  MERCHANDISING_MISSING: "Revisa la configuración comercial del producto antes de publicar.",
   MERCHANDISING_SOURCE_UNAVAILABLE: "No se pudo verificar la información comercial.",
   PREORDER_DESCRIPTION_MISSING: "Falta la descripción requerida.",
 };

@@ -785,3 +785,11 @@ export async function requestCommercialSheets(
       throw new Error("WOOLY_SHEETS_COMMAND_INVALID");
   }
 }
+
+// El contrato actual sustituye la lista completa. Exclusivo del proxy local de TEST.
+export function replaceTestOfferPricing(brandId: string, productId: string, input: {
+  tiers: { minimumQuantity: number; unitPrice: number }[];
+  offer: { unitPrice: number; startsAt: string | null; endsAt: string | null } | null;
+}): Promise<unknown> {
+  return requestJson<unknown>(`${protectedProductEditPath(brandId, productId)}/pricing`, "PUT", input);
+}

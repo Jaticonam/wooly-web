@@ -62,6 +62,8 @@ const SalesCatalogToolsPage = lazy(
   () => import("@/pages/SalesCatalogToolsPage"),
 );
 
+const OffersAdminPage = lazy(() => import("@/modules/offers-admin/OffersAdminPage"));
+
 const CampaignsAdminPage = lazy(
   () => import("@/modules/campaigns-admin/pages/CampaignsAdminPage"),
 );
@@ -175,6 +177,7 @@ export default function App() {
 
                       <Route path="/admin/dashboard" element={<AdminDashboard />} />
                       <Route path="/admin/campanas" element={<CampaignsAdminPage />} />
+                      <Route path="/admin/ofertas" element={<OffersAdminPage />} />
                       <Route path="/admin/pedidos" element={<OrdersWorkspace />} />
                       <Route path="/admin/pedidos/tablero" element={<OrdersWorkspace />} />
                       <Route

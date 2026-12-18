@@ -1,3 +1,4 @@
+import { offerWindow } from "../../domain/OfferWindow";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Pencil, Save, X, Lock, Tag } from "lucide-react";
 import { z } from "zod";
@@ -334,7 +335,7 @@ export default function ProductTierPriceEditor({
                 {snapshot.offer ? (
                   <>
                     <strong className="product-tier-editor__offerValue">{formatPrice(snapshot.offer.unitPrice)}</strong>
-                    <p>Estado CORE: {snapshot.offer.status === "ACTIVE" ? "Activa" : snapshot.offer.status}</p>
+                    <p>Estado CORE: {offerWindow(snapshot.offer) === "Vigente" ? "Activa" : offerWindow(snapshot.offer)}</p>
                     {snapshot.offer.status === "ACTIVE" && basePrice !== null && snapshot.offer.unitPrice > 0 && snapshot.offer.unitPrice < basePrice && <p>Descuento del {((basePrice - snapshot.offer.unitPrice) / basePrice * 100).toFixed(1)}%{basePrice !== snapshot.tiers.find(tier => tier.minimumQuantity === 1)?.unitPrice ? " · estimado" : ""}</p>}
                   </>
                 ) : <p>Sin oferta registrada.</p>}

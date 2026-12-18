@@ -1,3 +1,4 @@
+import { offerWindow } from "../domain/OfferWindow";
 import { z } from "zod";
 import { readAdminInventory, type AdminProduct } from "../domain/ProductAdminInventory";
 import { assertLegacyListingParity, protectedProductMediaSchema, type ProtectedProduct } from "./JungCoreProtectedProducts";
@@ -61,7 +62,7 @@ export function mapProtectedAdminProduct(
     price_12: tiers.get(12),
     price_50: tiers.get(50),
     price_100: tiers.get(100),
-    price_offer: data.offer?.status === "ACTIVE" ? data.offer.unitPrice : null,
+    price_offer: raw.offer?.status === "ACTIVE" && offerWindow(raw.offer) === "Vigente" ? raw.offer.unitPrice : null,
     ...readAdminInventory(raw.inventory),
     media,
     img: media.primary?.url ?? "",

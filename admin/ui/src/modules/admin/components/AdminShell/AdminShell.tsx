@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
-  Boxes, Layers3, Tags, ChevronDown, PanelLeftClose, PanelLeftOpen, ClipboardList,
+  Boxes, BadgePercent, Layers3, Tags, ChevronDown, PanelLeftClose, PanelLeftOpen, ClipboardList,
   Database, Files, Images, KanbanSquare, List, LogOut, Megaphone,
   Settings2, Sheet, ShieldCheck, Store, Workflow, ExternalLink, LayoutDashboard,
 } from "lucide-react";
@@ -31,7 +31,7 @@ export default function AdminShell({
   const inOrders = isInSection(pathname, "/admin/pedidos");
   const inIntegrations = isInSection(pathname, "/admin/integrations");
   const [collapsed, setCollapsed] = useState(() =>
-    inSettings && typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 640px)").matches),
+    (inSettings || pathname === "/admin/ofertas") && typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 640px)").matches),
   );
   const [openGroups, setOpenGroups] = useState<Record<Group, boolean>>({
     configuracion: inSettings,
@@ -113,6 +113,10 @@ export default function AdminShell({
               )}
             </div>
 
+            <NavLink to="/admin/ofertas" className={itemClass} title="Ofertas">
+              <span className="wooly-admin-shell__navIcon"><BadgePercent size={19} aria-hidden="true" /></span>
+              <span className="wooly-admin-shell__navLabel">Ofertas</span>
+            </NavLink>
             <NavLink to="/admin/campanas" className={itemClass} title="Campañas">
               <span className="wooly-admin-shell__navIcon">
                 <Megaphone size={19} strokeWidth={2} />

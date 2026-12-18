@@ -295,7 +295,13 @@ function ProductDetailDrawerContent({
           </div>
           <div {...panelProps("prices")}>
             <section className="product-detail-drawer__section product-detail-drawer__prices">
-              <h3>Listado de precios</h3>
+              <div className="product-profile-commercial__heading">
+                <h3>Listado de precios</h3>
+                <a className="wooly-button--secondary" target="_blank" rel="noopener noreferrer"
+                  href={`/admin/ofertas?producto=${encodeURIComponent(product.id)}`}>
+                  <Tag size={14} aria-hidden="true" /> Ver ofertas ↗
+                </a>
+              </div>
               {unitTier && <div className="product-detail-drawer__featuredPrices">
                 <div className="product-detail-drawer__priceRow is-unit"><span>Desde 1 un.</span><strong>{formatMoney(unitTier.price)}</strong></div>
                 {presentation.offerPriceLabel && <div className="product-detail-drawer__priceOffer">

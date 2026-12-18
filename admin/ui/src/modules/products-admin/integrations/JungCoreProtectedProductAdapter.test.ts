@@ -123,3 +123,13 @@ it.each([
   const mapped = mapProtectedAdminProduct(raw, [{ id: "cat1", slug: "peluches", name: "Peluches" }]);
   expect(resolveProductAdminPresentation(mapped)).toMatchObject({ statusLabel: "Borrador", stockLabel: label });
 });
+
+it("muestra en el perfil únicamente el precio de oferta vigente", () => {
+  const map = (startsAt: string | null, endsAt: string | null) =>
+    mapProtectedAdminProduct(protectedProductSchema.parse({
+      ...item, offer: { status: "ACTIVE", unitPrice: 8, startsAt, endsAt },
+    }), [{ id: "cat1", slug: "peluches", name: "Peluches" }]).price_offer;
+  expect(map("2099-01-01T05:00:00Z", null)).toBeNull();
+  expect(map(null, "2001-01-01T05:00:00Z")).toBeNull();
+  expect(map(null, null)).toBe(8);
+});

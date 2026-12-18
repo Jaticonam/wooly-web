@@ -75,8 +75,8 @@
   font-size: 12px;
 }
 .product-detail-drawer__stock.is-available { color: var(--wooly-ui-success-text); background: var(--wooly-ui-success-bg); }
-.product-detail-drawer__stock:is(.is-low,.is-preorder) { color: var(--wooly-ui-warning-text); background: var(--wooly-ui-warning-bg); }
-.product-detail-drawer__stock:is(.is-out,.is-inconsistent) { color: var(--wooly-ui-danger-text); background: var(--wooly-ui-danger-bg); }
+.product-detail-drawer__stock:is(.is-low,.is-inconsistent,.is-unavailable) { color: var(--wooly-ui-warning-text); background: var(--wooly-ui-warning-bg); }
+.product-detail-drawer__stock.is-out { color: var(--wooly-ui-danger-text); background: var(--wooly-ui-danger-bg); }
 .product-detail-drawer__stock strong { overflow-wrap: anywhere; }
 .product-detail-drawer__quickPrices,.product-detail-drawer__generalData,.product-detail-drawer__description { display: grid; gap: 5px; min-width: 0; }
 .product-detail-drawer__quickPrices h3,.product-detail-drawer__generalData h3,.product-detail-drawer__description h3 { margin: 0; font-size: 12px; font-weight: 750; }

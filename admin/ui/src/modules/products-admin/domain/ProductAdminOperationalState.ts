@@ -6,13 +6,9 @@ import type {
   Product,
 } from "@wooly/contracts/types/product";
 
-export type ProductAdminInventoryState =
-  | "available"
-  | "low"
-  | "out"
-  | "preorder"
-  | "inconsistent"
-  | "untracked";
+import { resolveAdminInventory, type AdminProduct } from "./ProductAdminInventory";
+
+export type ProductAdminInventoryState = ReturnType<typeof resolveAdminInventory>["inventoryState"];
 
 const STATUS_LABELS = {
   borrador: "Borrador",
@@ -30,40 +26,16 @@ const ISSUE_LABELS: Partial<Record<ProductCommercialIssue, string>> = {
   "missing-image": "Sin imagen",
   "missing-description": "Sin descripción",
   "invalid-base-price": "Precio inválido",
-  "invalid-stock": "Stock inválido",
-  "stock-status-mismatch": "Stock inconsistente",
+  "invalid-stock": "Sin saldo válido para la venta",
+  "stock-status-mismatch": "Publicado sin stock",
 };
 
 export function resolveProductAdminOperationalState(
-  product: Product,
+  product: AdminProduct,
   options: { imageLoadFailed?: boolean } = {},
 ) {
   const policy = resolveProductCommercialPolicy(product);
-  const stock = typeof product.stock === "number" && Number.isFinite(product.stock)
-    ? product.stock
-    : null;
-
-  let inventoryState: ProductAdminInventoryState = "untracked";
-  let inventoryLabel = "No aplica";
-
-  if (policy.status === "preventa") {
-    inventoryState = "preorder";
-    inventoryLabel = "Preventa";
-  } else if (policy.status === "agotado") {
-    inventoryState = "out";
-    inventoryLabel = "Agotado";
-  } else if (
-    policy.issues.includes("invalid-stock") ||
-    policy.issues.includes("stock-status-mismatch")
-  ) {
-    inventoryState = "inconsistent";
-    inventoryLabel = "Stock inconsistente";
-  } else if (policy.status === "publicado" && stock !== null && stock > 0) {
-    inventoryState = stock <= 5 ? "low" : "available";
-    inventoryLabel = stock <= 5
-      ? `Stock bajo · ${stock}`
-      : `Disponible · ${stock}`;
-  }
+  const inventory = resolveAdminInventory(product);
 
   const observations = policy.issues
     .map((issue) => ISSUE_LABELS[issue])
@@ -76,8 +48,7 @@ export function resolveProductAdminOperationalState(
   return {
     policy,
     statusLabel: STATUS_LABELS[policy.status],
-    inventoryState,
-    inventoryLabel,
+    ...inventory,
     observations,
   };
 }

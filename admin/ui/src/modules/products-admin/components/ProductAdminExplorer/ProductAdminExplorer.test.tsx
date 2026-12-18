@@ -250,3 +250,10 @@ it("mantiene la tabla legada cuando el consumidor no solicita modo PRO", () => {
   expect(screen.queryByRole("button", { name: "Seleccionar página de tabla" })).not.toBeInTheDocument();
   expect(screen.getByRole("table")).toBeInTheDocument();
 });
+
+it.each(["grid", "list", "table"] as const)("muestra saldo de borradores en %s", viewMode => {
+  render(<ProductAdminExplorer adaptiveRows professionalTable products={[{ ...product, stock: 200, status: "borrador" }]}
+    campaigns={[]} viewMode={viewMode} isReady onSelectProduct={vi.fn()} />);
+  expect(screen.getByText("Disponible · 200")).toHaveClass("is-available");
+  expect(screen.getByText("Borrador")).toBeVisible();
+});

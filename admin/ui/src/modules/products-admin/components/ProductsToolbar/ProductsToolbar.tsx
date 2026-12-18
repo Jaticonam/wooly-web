@@ -108,7 +108,7 @@ export default function ProductsToolbar({
   };
   const stockLabels: Record<ProductAdminFilterState["stock"], string> = {
     all: "Todo el stock", available: "Disponible", low: "Stock bajo",
-    out: "Agotado", inconsistent: "Inconsistente",
+    out: "Sin stock", inconsistent: "Inconsistente",
   };
   const chips: { key: keyof ProductAdminFilterState; label: string; value: string }[] = [];
   if (showActiveFilterChips) {
@@ -313,7 +313,7 @@ export default function ProductsToolbar({
               </option>
 
               <option value="out">
-                Agotado
+                Sin stock (0)
               </option>
 
               <option value="inconsistent">

@@ -1,3 +1,4 @@
+import { inventoryUnavailable } from "../../domain/ProductAdminInventory";
 import {
   useCallback,
   useEffect,
@@ -243,7 +244,7 @@ export default function ProductInventoryEditor({
     } catch (cause) {
       if (active()) {
         setNeedsReload(true);
-        setError(errorMessage(cause));
+        setError(`${inventoryUnavailable}. ${errorMessage(cause)}`);
       }
     } finally {
       if (active()) setBusy(false);

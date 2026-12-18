@@ -1,3 +1,4 @@
+import { resolveProductAdminPresentation } from "../presentation/ProductAdminPresentation";
 import { describe, expect, it } from "vitest";
 import { mapProtectedAdminProduct } from "./JungCoreProtectedProductAdapter";
 import { protectedProductSchema } from "./JungCoreProtectedProducts";
@@ -107,4 +108,18 @@ describe("W-FM-01A canonical media", () => {
       },
     })).toThrow();
   });
+});
+
+it.each([
+  [{ balances: [] }, "Sin inventario"],
+  [{ error: "timeout" }, "Inventario no disponible"],
+  [{ balances: [], error: "timeout" }, "Inventario no disponible"],
+  [{ balances: [{ onHand: 200, reserved: 200, available: 0 }] }, "Sin stock · 0"],
+  [{ balances: [{ onHand: 200, reserved: 1, available: 200 }] }, "Stock inconsistente"],
+  [{ balances: [{ onHand: 1, reserved: 2, available: -1 }] }, "Stock inconsistente"],
+  [{ balances: [{ onHand: 100, reserved: 2, available: 98 }, { onHand: 100, reserved: 5, available: 95 }] }, "Disponible · 193"],
+] as const)("interpreta los saldos de CORE sin restar dos veces %j", (inventory, label) => {
+  const raw = protectedProductSchema.parse({ ...item, inventory: { ...item.inventory, ...inventory } });
+  const mapped = mapProtectedAdminProduct(raw, [{ id: "cat1", slug: "peluches", name: "Peluches" }]);
+  expect(resolveProductAdminPresentation(mapped)).toMatchObject({ statusLabel: "Borrador", stockLabel: label });
 });

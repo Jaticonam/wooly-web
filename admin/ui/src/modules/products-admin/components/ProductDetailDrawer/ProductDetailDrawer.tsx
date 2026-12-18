@@ -316,8 +316,10 @@ function ProductDetailDrawerContent({
           <div {...panelProps("inventory")}>
             <section className="product-detail-drawer__section">
               <h3>Disponibilidad e inventario</h3>
-              <p>Stock registrado: {typeof product.stock === "number" && Number.isFinite(product.stock) ? product.stock : "Sin saldo informado"}</p>
-              <p>Consulta de existencias y disponibilidad comercial.</p>
+              <p>{presentation.stockLabel}</p>
+              {presentation.inventoryTotals && (
+                <p>Existencias físicas: {presentation.inventoryTotals.onHand} · Reservadas: {presentation.inventoryTotals.reserved}</p>
+              )}
             </section>
             {editBlocked ? blockedAction("Editar inventario") : sectionEditors?.inventory}
           </div>

@@ -143,7 +143,7 @@ describe("ProductDetailDrawer", () => {
     renderDrawer();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: product.title })).toBeInTheDocument();
-    expect(screen.getByText("Disponible · 24")).toBeInTheDocument();
+    expect(screen.getByText("Disponible · 24", { selector: "strong" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Precios" }));
     expect(screen.getByText("Desde 1 un.")).toBeVisible();
     expect(screen.getByText("Desde 3 un.")).toBeInTheDocument();
@@ -417,4 +417,14 @@ describe("ProductDetailDrawer", () => {
     expect(screen.queryByText("Desde 12 un.")).not.toBeInTheDocument();
     expect(screen.queryByText("Desde 100 un.")).not.toBeInTheDocument();
   });
+});
+
+it("distingue el físico, las reservas y el disponible de un borrador", () => {
+  const draft = { ...product, status: "borrador", stock: 193, adminInventory: { onHand: 200, reserved: 7 } };
+  renderDrawer(draft);
+  expect(screen.getByText("Disponible · 193", { selector: "strong" })).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: "Inventario" }));
+  const panel = within(screen.getByRole("tabpanel", { name: "Inventario" }));
+  expect(panel.getByText("Disponible · 193")).toBeVisible();
+  expect(panel.getByText("Existencias físicas: 200 · Reservadas: 7")).toBeVisible();
 });

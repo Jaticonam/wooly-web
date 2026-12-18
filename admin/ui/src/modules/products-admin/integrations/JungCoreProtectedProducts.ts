@@ -51,13 +51,18 @@ export const protectedProductSchema = z.object({
     endsAt: z.string().nullable(),
     status: z.string(),
   }).nullable(),
-  inventory: z.object({
+  inventory: z.union([z.object({
+    error: z.unknown().optional(),
     tracked: z.boolean().nullable(),
     availabilityOverride: z.string().nullable(),
     balances: z.array(z.object({
       onHand: z.number(), reserved: z.number(), available: z.number(),
     }).passthrough()),
-  }),
+  }), z.object({
+    error: z.union([z.string().min(1), z.literal(true), z.record(z.string(), z.unknown())]),
+  }).transform(({ error }) => ({
+    error, tracked: null, availabilityOverride: null, balances: [],
+  }))]),
   media: protectedProductMediaSchema,
   merchandising: z.object({
     priority: z.number(),

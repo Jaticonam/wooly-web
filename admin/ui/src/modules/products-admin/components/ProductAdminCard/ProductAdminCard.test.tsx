@@ -111,7 +111,7 @@ it("keeps detail and multiselection independent and requires an authorized callb
   fireEvent.click(screen.getByRole("button",{name:"Ver detalle"}));
   expect(select).toHaveBeenCalledTimes(1);
 });
-it.each([["agotado",0,"Agotado"],["publicado",0,"Stock inconsistente"],["publicado",3,"Stock bajo · 3"]] as const)("preserves stock policy for %s/%s", (status,stock,label) => {
+it.each([["agotado",0,"Sin stock · 0"],["publicado",0,"Sin stock · 0"],["publicado",3,"Stock bajo · 3"]] as const)("preserves stock policy for %s/%s", (status,stock,label) => {
   const {container}=render(<ProductAdminCard product={{...product,status,stock}} campaignsById={campaigns} onSelect={() => undefined} />);
   expect(container.querySelector('.product-admin-card__stock')).toHaveTextContent(label);
 });
@@ -123,13 +123,15 @@ it("omits missing price tiers rather than inventing volume prices", () => {
   expect(screen.queryByText(/por volumen/i)).not.toBeInTheDocument();
 });
 
-it("places the inventory chip alongside code and category", () => {
+it("places inventory alongside publication without changing identity", () => {
   const { container } = render(
     <ProductAdminCard product={product} campaignsById={campaigns} onSelect={() => undefined} />,
   );
   const identity = container.querySelector(".product-admin-card__identity");
   expect(identity).toContainElement(screen.getByText("CT-554"));
   expect(identity).toContainElement(screen.getByText("flores"));
-  expect(identity).toContainElement(screen.getByText("Disponible · 20"));
+  const indicators = container.querySelector(".product-admin-card__indicators");
+  expect(indicators).toContainElement(screen.getByText("Publicado"));
+  expect(indicators).toContainElement(screen.getByText("Disponible · 20"));
   expect(container.querySelector(".product-admin-card__pricing .product-admin-card__stock")).toBeNull();
 });

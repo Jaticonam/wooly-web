@@ -34,15 +34,15 @@ describe("ProductAdminPresentation", () => {
   it("presenta stock bajo y preventa con lenguaje canónico", () => {
     expect(resolveProductAdminPresentation(product({ stock: 3 })).stockLabel)
       .toBe("Stock bajo · 3");
-    expect(resolveProductAdminPresentation(product({ status: "preventa" })).stockLabel)
+    expect(resolveProductAdminPresentation(product({ status: "preventa" })).statusLabel)
       .toBe("Preventa");
   });
 
   it("expone inconsistencias sin convertirlas en agotado", () => {
-    const result = resolveProductAdminPresentation(product({ stock: 0 }));
+    const result = resolveProductAdminPresentation(product({ stock: -1 }));
 
     expect(result.stockLabel).toBe("Stock inconsistente");
     expect(result.stockTone).toBe("inconsistent");
-    expect(result.observations).toContain("Stock inconsistente");
+    expect(result.policy.isPurchasable).toBe(false);
   });
 });

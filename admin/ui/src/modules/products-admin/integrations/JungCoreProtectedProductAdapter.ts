@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Product } from "@wooly/contracts/types/product";
+import { readAdminInventory, type AdminProduct } from "../domain/ProductAdminInventory";
 import { assertLegacyListingParity, protectedProductMediaSchema, type ProtectedProduct } from "./JungCoreProtectedProducts";
 
 const commercialProductSchema = z.object({
@@ -17,7 +17,6 @@ const commercialProductSchema = z.object({
   campaigns: z.array(z.object({ campaignId: z.string() })),
   pricing: z.object({ tiers: z.array(z.object({ minimumQuantity: z.number(), unitPrice: z.number() })) }),
   offer: z.object({ unitPrice: z.number(), status: z.string() }).nullable(),
-  inventory: z.object({ balances: z.array(z.object({ available: z.number() })) }),
   merchandising: z.object({ priority: z.number(), badges: z.array(z.object({ code: z.string() })) }).nullable(),
 }).passthrough();
 
@@ -30,7 +29,7 @@ export interface ProtectedCategory { id: string; slug: string; name: string }
 export function mapProtectedAdminProduct(
   raw: ProtectedProduct,
   categories: readonly ProtectedCategory[],
-): Product {
+): AdminProduct {
   assertLegacyListingParity(raw);
   const data = commercialProductSchema.parse(raw);
   const category = data.category
@@ -63,9 +62,7 @@ export function mapProtectedAdminProduct(
     price_50: tiers.get(50),
     price_100: tiers.get(100),
     price_offer: data.offer?.status === "ACTIVE" ? data.offer.unitPrice : null,
-    stock: data.inventory.balances.length
-      ? data.inventory.balances.reduce((sum, balance) => sum + Math.max(0, balance.available), 0)
-      : null,
+    ...readAdminInventory(raw.inventory),
     media,
     img: media.primary?.url ?? "",
     gallery: media.gallery.map(asset => asset.url).join("|"),

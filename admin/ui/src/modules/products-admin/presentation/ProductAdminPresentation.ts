@@ -54,6 +54,7 @@ export function resolveProductAdminPresentation(
     volumePriceLabel: minimumVolumePrice
       ? `Desde ${formatMoney(minimumVolumePrice)} por volumen`
       : "Sin escala por volumen",
+    inventoryTotals: "totals" in operationalState ? operationalState.totals : undefined,
     stockLabel: operationalState.inventoryLabel,
     stockTone: operationalState.inventoryState,
   };

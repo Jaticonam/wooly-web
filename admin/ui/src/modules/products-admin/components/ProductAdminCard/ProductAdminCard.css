@@ -223,23 +223,17 @@
   color: #166534;
 }
 
-.product-admin-card__stock.is-low {
+.product-admin-card__stock:is(.is-low,.is-inconsistent,.is-unavailable) {
   background: #fef3c7;
   color: #92400e;
 }
 
-.product-admin-card__stock.is-out,
 .product-admin-card__stock.is-untracked {
   background: #f1f5f9;
   color: #64748b;
 }
 
-.product-admin-card__stock.is-preorder {
-  background: #e0f2fe;
-  color: #075985;
-}
-
-.product-admin-card__stock.is-inconsistent {
+.product-admin-card__stock.is-out {
   background: #fee2e2;
   color: #991b1b;
 }

@@ -1,3 +1,4 @@
+import { inventoryUnavailable } from "../../domain/ProductAdminInventory";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -710,7 +711,7 @@ export default function ProductsAdminPage() {
         /> : (
           <section className="products-admin-page__catalogNotice" role={error ? "alert" : "status"}>
             <strong>{error ? "Catálogo no disponible" : isLoading ? "Cargando catálogo" : "Catálogo sin verificar"}</strong>
-            <p>{error ? "No se pudo consultar JUNG CORE. Los indicadores no representan un catálogo vacío. Pulsa Actualizar productos para reintentar." : isLoading ? "Consultando productos y categorías de la marca…" : "Todavía no hay una lectura confirmada de productos."}</p>
+            <p>{error ? `${inventoryUnavailable}. No se pudo consultar JUNG CORE. Los indicadores no representan un catálogo vacío. Pulsa Actualizar productos para reintentar.` : isLoading ? "Consultando productos y categorías de la marca…" : "Todavía no hay una lectura confirmada de productos."}</p>
           </section>
         )}
 

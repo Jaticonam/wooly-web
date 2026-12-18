@@ -256,12 +256,12 @@ function ProductDetailDrawerContent({
                   <Package size={15} aria-hidden="true" /><span>Inventario</span>
                   <strong>{presentation.stockLabel}</strong>
                 </div>
-                <section className="product-detail-drawer__description">
-                  <h3>Descripción comercial</h3>
-                  <p>{product.description?.trim() || "Sin descripción comercial."}</p>
-                </section>
               </section>
             </div>
+            <section className="product-detail-drawer__description" aria-label="Descripción comercial del resumen">
+              <h3>Descripción comercial</h3>
+              <p>{product.description?.trim() || "Sin descripción comercial."}</p>
+            </section>
           </section>
 
           {editBlocked && editAccess && (

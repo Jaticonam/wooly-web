@@ -183,8 +183,28 @@ describe("ProductDetailDrawer", () => {
     expect(within(general).getByText("00123")).toBeVisible();
     expect(within(general).getByText("10101501")).toBeVisible();
     expect(within(general).getByText("Disponible · 24")).toBeVisible();
-    expect(within(general).getByText(product.description)).toBeVisible();
+    const description = within(summary).getByRole("region", { name: "Descripción comercial del resumen" });
+    expect(within(description).getByText(product.description)).toBeVisible();
+    expect(description.parentElement).toBe(summary);
+    expect(before(general, description)).toBe(true);
+    expect(within(general).queryByText(product.description)).not.toBeInTheDocument();
     expect(within(summary).getAllByText("Disponible · 24")).toHaveLength(1);
+  });
+
+  it("conserva galería y descripción a nivel del resumen, con ampliación reversible", () => {
+    renderDrawer();
+    const summary = screen.getByRole("region", { name: "Resumen operativo" });
+    const gallery = within(summary).getByRole("group", { name: "Galería del producto" });
+    const description = within(summary).getByRole("region", { name: "Descripción comercial del resumen" });
+    expect(gallery.parentElement).toBe(summary);
+    expect(description.parentElement).toBe(summary);
+    expect(within(summary).queryByText("Precio oferta")).not.toBeInTheDocument();
+    fireEvent.click(within(gallery).getByRole("button", { name: "Ampliar imagen" }));
+    expect(summary).toHaveClass("is-expanded");
+    expect(within(gallery).getByRole("img", { name: product.title })).toHaveAttribute("src", product.img);
+    fireEvent.click(within(gallery).getByRole("button", { name: "Reducir imagen" }));
+    expect(summary).not.toHaveClass("is-expanded");
+    expect(description).toBeVisible();
   });
 
   it("presenta oferta por separado, sin reemplazar ni tachar precios de la BD", () => {

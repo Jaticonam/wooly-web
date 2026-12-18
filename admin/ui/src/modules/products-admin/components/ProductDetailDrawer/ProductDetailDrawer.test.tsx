@@ -428,3 +428,12 @@ it("distingue el físico, las reservas y el disponible de un borrador", () => {
   expect(panel.getByText("Disponible · 193")).toBeVisible();
   expect(panel.getByText("Existencias físicas: 200 · Reservadas: 7")).toBeVisible();
 });
+
+it("opens merchandising corrections in Comercial and restores General on normal entry", () => {
+  const props = { product, campaigns, open: true, onOpenChange: vi.fn() };
+  const view = render(<ProductDetailDrawer {...props} initialTab="commercial" />);
+  expect(screen.getByRole("tabpanel", { name: "Comercial" })).toBeInTheDocument();
+  view.rerender(<ProductDetailDrawer {...props} open={false} />);
+  view.rerender(<ProductDetailDrawer {...props} />);
+  expect(screen.getByRole("tabpanel", { name: "General" })).toBeInTheDocument();
+});

@@ -26,6 +26,7 @@ type ProfileTab = typeof TABS[number]["id"];
 
 interface ProductDetailDrawerProps {
   product: Product | null;
+  initialTab?: ProfileTab;
   campaigns: readonly Campaign[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -50,13 +51,13 @@ export default function ProductDetailDrawer(props: ProductDetailDrawerProps) {
 }
 
 function ProductDetailDrawerContent({
-  product, campaigns, open, onOpenChange, onPublish, publishing = false, commercialEditor, sectionEditors, editAccess,
+  initialTab = "general", product, campaigns, open, onOpenChange, onPublish, publishing = false, commercialEditor, sectionEditors, editAccess,
 }: ProductDetailDrawerProps) {
   const prefix = useId();
   const coordination = useProfileCoordinator();
   const pendingWrite = coordination?.active != null;
   const dirtyCount = coordination?.dirtyCount ?? 0;
-  const [tab, setTab] = useState<ProfileTab>("general");
+  const [tab, setTab] = useState<ProfileTab>(initialTab);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(() => new Set());
   const [expanded, setExpanded] = useState(false);
@@ -66,10 +67,10 @@ function ProductDetailDrawerContent({
   const mediaSignature = JSON.stringify(images.map(item => [item.key, item.url, item.thumbnailUrl, item.primary]));
 
   useEffect(() => {
-    setTab("general");
+    setTab(initialTab);
     setExpanded(false);
     setViewerOpen(false);
-  }, [product?.id, open]);
+  }, [product?.id, open, initialTab]);
 
   useEffect(() => {
     setActiveImageIndex(0);

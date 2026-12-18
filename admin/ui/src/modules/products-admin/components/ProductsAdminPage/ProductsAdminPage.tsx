@@ -128,6 +128,7 @@ export default function ProductsAdminPage() {
   };
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [commercialCorrectionId, setCommercialCorrectionId] = useState<string | null>(null);
 
   const [selectedProductIds, setSelectedProductIds] = useState<ReadonlySet<string>>(
     () => new Set<string>(),
@@ -769,6 +770,8 @@ export default function ProductsAdminPage() {
               brandId === "9c9db775-ad35-4f39-959c-d9c5ce9a123a"
                 ? () => {
                     if (publicationReview) {
+                      setCommercialCorrectionId(publicationReview.readiness.blockers.includes("MERCHANDISING_MISSING")
+                        ? publicationReview.product.id : null);
                       setSelectedProduct(publicationReview.product);
                       closePublicationReview();
                     }
@@ -779,11 +782,13 @@ export default function ProductsAdminPage() {
           />
         ) : null}
         <ProductDetailDrawer
+          initialTab={commercialCorrectionId === selectedProduct?.id ? "commercial" : "general"}
           product={selectedProduct}
           campaigns={campaigns}
           open={selectedProduct !== null}
           onOpenChange={(open) => {
             if (!open) {
+              setCommercialCorrectionId(null);
               setSelectedProduct(null);
             }
           }}

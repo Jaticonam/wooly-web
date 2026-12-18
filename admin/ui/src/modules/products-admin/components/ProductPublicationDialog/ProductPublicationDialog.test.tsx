@@ -87,3 +87,11 @@ it("prevents dismissal and duplicate submission while CORE responds", () => {
   expect(onConfirm).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it("explains missing or duplicate merchandising without allowing publication", () => {
+  render(<ProductPublicationDialog open productName="Producto" submitting={false}
+    readiness={{ ...base, blockers: ["MERCHANDISING_MISSING"] }}
+    onClose={vi.fn()} onConfirm={vi.fn()} />);
+  expect(screen.getByText(/Registrar merchandising.*duplicados/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Confirmar publicación" })).toBeDisabled();
+});

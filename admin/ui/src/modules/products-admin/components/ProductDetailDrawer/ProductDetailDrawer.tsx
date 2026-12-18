@@ -388,6 +388,7 @@ function ProductDetailDrawerContent({
             </section>
           </div>
           <div {...panelProps("commercial")}>
+            {editBlocked ? blockedAction("Editar merchandising") : sectionEditors?.commercial}
             <section className="product-detail-drawer__section product-profile-commercial">
               <h3>Resumen comercial</h3>
               <div className="product-profile-commercial__metrics">
@@ -402,7 +403,6 @@ function ProductDetailDrawerContent({
               <h3>Etiquetas registradas</h3>
               {product.badges?.length ? <div className="product-detail-drawer__campaigns">{product.badges.map((badge, index) => <span key={`${badge}-${index}`}>{badge}</span>)}</div> : <p>Sin etiquetas registradas.</p>}
             </section>
-            {editBlocked ? blockedAction("Editar merchandising") : sectionEditors?.commercial}
           </div>
           <div {...panelProps("publication")}>
             <section className="product-detail-drawer__section product-profile-publication">

@@ -89,7 +89,13 @@ describe("ProductMerchandisingEditor", () => {
     detail.mockResolvedValue({ success: true, data: { id: "p", merchandising: null } });
     await open();
     expect(screen.getByRole("button", { name: "Registrar merchandising" })).toBeEnabled();
-    expect(screen.getByText("Valor inicial propuesto: 0")).toBeVisible();
+    expect(screen.getByText(/Guardar no publica el producto/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Descartar cambios" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Novedad" }));
+    fireEvent.click(screen.getByRole("button", { name: "Descartar cambios" }));
+    expect(screen.getByLabelText("Prioridad comercial")).toHaveValue(0);
+    expect(screen.getByRole("checkbox", { name: "Novedad" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Registrar merchandising" })).toBeEnabled();
     expect(update).not.toHaveBeenCalled();
   });
 });

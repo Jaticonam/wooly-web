@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useProfileEditor } from "./ProfileEditorCoordinator";
-import { Save, RotateCcw, Tag } from "lucide-react";
+import { Save, RotateCcw, Tag, SlidersHorizontal, LoaderCircle } from "lucide-react";
 import {
   loadAdminProductDetail,
   loadBrandAdminConfiguration,
@@ -81,7 +81,8 @@ export default function ProductMerchandisingEditor({
     priorityNumber >= 0 && priorityNumber <= 2147483647;
   const next: Merchandising = { priority: priorityNumber, manualBadgeCodes: [...new Set(codes)].sort() };
   const dirty = baseline !== undefined && (baseline === null || !same(baseline, next));
-  const coordination = useProfileEditor(baseline !== undefined && (baseline === null ? priority !== "0" || codes.length > 0 : dirty || !priorityValid));
+  const hasEdits = baseline !== undefined && (baseline === null ? priority !== "0" || codes.length > 0 : dirty || !priorityValid);
+  const coordination = useProfileEditor(hasEdits);
   const canSave = dirty && priorityValid && !busy && !coordination.locked;
 
   async function read() {
@@ -222,26 +223,27 @@ export default function ProductMerchandisingEditor({
   return (
     <section id="product-merchandising-editor" className="product-merch-editor create-product-panel" aria-label="Merchandising comercial" aria-busy={busy || (baseline === undefined && !error)}>
       <div className="product-merch-editor__heading">
-        <h3>Merchandising comercial</h3><span>CORE TEST</span>
+        <h3><SlidersHorizontal size={16} aria-hidden="true" /> Configuración comercial</h3>
+        <span className="product-merch-editor__env">CORE TEST</span>
       </div>
-      {baseline === undefined && !error && <p>Cargando merchandising…</p>}
-      {baseline === null && <p className="product-merch-editor__notice">Sin registro de merchandising. Guarda para registrar la configuración inicial en CORE TEST.</p>}
+      {baseline === undefined && !error && <p role="status">Cargando configuración…</p>}
+      {baseline === null && <p className="product-merch-editor__notice"><strong>Primer registro.</strong> Puedes empezar con prioridad 0 y sin etiquetas. Guardar no publica el producto.</p>}
       {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
+      {message && !hasEdits && <p role="status">{message}</p>}
       {baseline !== undefined && (
         <>
           <fieldset className="create-product-panel__section" disabled={busy}>
-            <legend>Configuración comercial</legend>
+            <legend className="sr-only">Prioridad y etiquetas manuales</legend>
             <div className="product-merch-editor__priority">
               <label className="create-product-panel__field">
                 Prioridad comercial
                 <input type="number" inputMode="numeric" min="0" max="2147483647" step="1" value={priority}
                   aria-invalid={!priorityValid} onChange={event => setPriority(event.target.value)} />
               </label>
-              <p className={!priorityValid ? "is-invalid" : undefined}>{!priorityValid ? "Introduce un entero de 0 a 2147483647." : baseline === null ? "Valor inicial propuesto: 0" : `Prioridad registrada: ${baseline.priority}`}</p>
+              <p className={!priorityValid ? "is-invalid" : undefined}>{!priorityValid ? "Introduce un entero de 0 a 2147483647." : baseline === null ? "Prioridad inicial · 0" : `Prioridad registrada: ${baseline.priority}`}</p>
             </div>
             <div className="product-merch-editor__heading">
-              <strong>Etiquetas comerciales</strong><span>{codes.length} seleccionadas</span>
+              <strong>Etiquetas manuales</strong><span aria-live="polite">{codes.length} de {available.length} seleccionadas</span>
             </div>
             {available.length === 0 ? <p>Sin etiquetas disponibles.</p> : (
               <div className="product-merch-editor__badges" role="group" aria-label="Etiquetas comerciales editables">
@@ -254,22 +256,21 @@ export default function ProductMerchandisingEditor({
                           ? [...new Set([...previous, badge.code])]
                           : previous.filter(code => code !== badge.code))} />
                       <span><Tag size={13} aria-hidden="true" />{badge.label}</span>
-                      {!active && <small>Registro histórico · solo relación existente</small>}
+                      {!active && <small>Etiqueta histórica</small>}
                     </label>
                   );
                 })}
               </div>
             )}
-            <p className="product-merch-editor__hint">Solo se modifican prioridad y etiquetas manuales. Las campañas se consultan por separado.</p>
           </fieldset>
           <div className="create-product-panel__actions">
-            <span className="create-product-panel__actionsNote">{busy ? "Procesando · CORE TEST" : baseline === null ? "Registro inicial pendiente · CORE TEST" : dirty ? "Cambios sin guardar · CORE TEST" : "Sin cambios · CORE TEST"}</span>
-            {dirty && <button type="button" className="wooly-button--neutral" disabled={busy}
+            <span className="create-product-panel__actionsNote">{busy ? "Guardando en CORE…" : hasEdits ? "Cambios sin guardar" : baseline === null ? "Pendiente de registro" : "Sin cambios"}</span>
+            {hasEdits && <button type="button" className="wooly-button--neutral" disabled={busy}
               onClick={() => { setPriority(String(baseline?.priority ?? 0)); setCodes(baseline?.manualBadgeCodes ?? []); setError(""); setMessage(""); }}>
               <RotateCcw size={15} aria-hidden="true" /> Descartar cambios
             </button>}
             <button type="button" disabled={!canSave} onClick={() => void save()} className="wooly-button--primary">
-              <Save size={15} aria-hidden="true" /> {busy ? "Guardando..." : baseline === null ? "Registrar merchandising" : "Guardar merchandising"}
+              {busy ? <LoaderCircle className="motion-safe:animate-spin" size={15} aria-hidden="true" /> : <Save size={15} aria-hidden="true" />} {busy ? "Guardando..." : baseline === null ? "Registrar merchandising" : "Guardar merchandising"}
             </button>
           </div>
         </>

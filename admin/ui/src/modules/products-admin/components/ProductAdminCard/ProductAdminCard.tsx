@@ -119,18 +119,20 @@ export default function ProductAdminCard({
             <code>{product.code?.trim() || "Sin código"}</code>
             <span className="product-admin-card__category">{product.category}</span>
           </div>
+        </div>
+        <h2 title={product.title}>{product.title}</h2>
+        <div className="product-admin-card__indicators">
+          <span className={
+            "product-admin-card__status " +
+            (presentation.policy.status === "publicado" ? "is-published" : "is-pending")
+          }>
+            <i aria-hidden="true" />{presentation.statusLabel}
+          </span>
           <span className={`product-admin-card__stock is-${presentation.stockTone}`}>
             <Package size={12} aria-hidden="true" />
             {presentation.stockLabel}
           </span>
         </div>
-        <h2 title={product.title}>{product.title}</h2>
-        <span className={
-          "product-admin-card__status " +
-          (presentation.policy.status === "publicado" ? "is-published" : "is-pending")
-        }>
-          <i aria-hidden="true" />{presentation.statusLabel}
-        </span>
 
         <div className="product-admin-card__pricing" aria-label="Precios del producto">
           <div className="product-admin-card__priceRow is-primary">

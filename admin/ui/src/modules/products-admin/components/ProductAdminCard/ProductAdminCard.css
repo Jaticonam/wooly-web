@@ -322,14 +322,20 @@
 .product-admin-card__actions button:focus-visible { outline: 3px solid #087f9c; outline-offset: 2px; }
 @media (max-width: 430px) { .product-admin-card__actions { flex-wrap: wrap; } .product-admin-card__actions button { flex-basis: 80px; } }
 
-/* Compact V3.1: identity and stock share one line; price labels remain borderless. */
 .product-admin-card__identity {
+  justify-content: center;
+  text-align: center;
+}
+.product-admin-card__indicators {
+  display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 4px 7px;
 }
 .product-admin-card__identifiers {
   display: inline-flex;
+  justify-content: center;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 3px 5px;
@@ -337,7 +343,6 @@
 }
 .product-admin-card__stock {
   flex-shrink: 0;
-  margin-left: auto;
   padding: 3px 5px;
   font-size: .62rem;
   line-height: 1.2;

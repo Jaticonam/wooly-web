@@ -171,7 +171,7 @@
   object-fit: cover; object-position: center; transform: none;
 }
 .products-admin-page .product-admin-card__selection {
-  top: 8px; right: 8px; width: 24px; height: 24px;
+  top: 8px; right: 8px; width: 20px; height: 20px;
   border: 1px solid var(--wooly-ui-neutral);
   border-radius: var(--wooly-ui-radius-sm); box-shadow: var(--wooly-ui-shadow-sm);
   background: var(--wooly-ui-surface); color: var(--wooly-ui-ink);
@@ -180,7 +180,7 @@
 .products-admin-page .product-admin-card__selection::after {
   content: "";
   position: absolute;
-  inset: -5px;
+  inset: -7px;
 }
 .products-admin-page .product-admin-card__selection:hover { transform: none; border-color: var(--wooly-ui-button-primary); }
 .products-admin-page .product-admin-card__selection[aria-pressed="true"] {

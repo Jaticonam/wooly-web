@@ -1000,14 +1000,17 @@ it("abre el perfil real del alta confirmada tras recargar el catálogo, sin publ
   try {
     render(<MemoryRouter><ProductsAdminPage/></MemoryRouter>);
     fireEvent.click(screen.getByRole("button",{name:"+ Crear producto"}));
-    await waitFor(()=>expect(screen.getByLabelText("Categoría")).toBeEnabled());
-    fireEvent.change(screen.getByLabelText("Código"),{target:{value:created.code}});
-    fireEvent.change(screen.getByLabelText("Nombre"),{target:{value:created.name}});
-    fireEvent.change(screen.getByLabelText("Categoría"),{target:{value:"c"}});
-    fireEvent.click(screen.getByRole("button",{name:"Crear producto"}));
+    const form=within(screen.getByRole("dialog",{name:"Crear producto"}));
+    await waitFor(()=>expect(form.getByLabelText("Categoría",{exact:true})).toBeEnabled());
+    fireEvent.change(form.getByLabelText("Código",{exact:true}),{target:{value:created.code}});
+    fireEvent.change(form.getByLabelText("Nombre",{exact:true}),{target:{value:created.name}});
+    fireEvent.change(form.getByLabelText("Categoría",{exact:true}),{target:{value:"c"}});
+    fireEvent.click(form.getByRole("button",{name:"Crear producto",exact:true}));
     const profile=await screen.findByRole("dialog",{name:created.name});
-    expect(within(profile).getByText("Dato leído de CORE")).toBeVisible();
-    expect(within(profile).getByText("6 unidades")).toBeVisible();
+    const summary=within(within(profile).getByRole("region",{name:"Resumen operativo"}));
+    expect(summary.getByText("Dato leído de CORE")).toBeVisible();
+    const prices=within(summary.getByRole("region",{name:"Precios comerciales del resumen"}));
+    expect(prices.getByText("6 unidades",{exact:true})).toBeVisible();
     expect(screen.queryByRole("dialog",{name:"Crear producto"})).not.toBeInTheDocument();
     expect(reloadSnapshot).toHaveBeenCalledOnce();
     expect(jungCoreProtectedProductCreation.create).toHaveBeenCalledOnce();

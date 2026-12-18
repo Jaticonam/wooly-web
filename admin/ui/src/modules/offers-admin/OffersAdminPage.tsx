@@ -1,10 +1,11 @@
 import { useSearchParams } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
-import { BadgePercent, CalendarClock, CircleCheck, Clock3, RefreshCw, Search } from "lucide-react";
+import { BadgePercent, CalendarClock, CircleCheck, Clock3, Eye, RefreshCw, Search } from "lucide-react";
 import AdminShell from "../admin/components/AdminShell/AdminShell";
 import { useAdminAuth } from "../admin-auth/context/AdminAuthContext";
 import { resolveAdminCoreUrl } from "../admin-auth/services/AdminAuthClient";
-import { loadProtectedBrandProducts } from "../products-admin/integrations/JungCoreProtectedProducts";
+import OfferProductPreview, { belongsToCampaign } from "./OfferProductPreview";
+import { loadProtectedBrandProducts, type ProtectedProduct } from "../products-admin/integrations/JungCoreProtectedProducts";
 import { PRODUCT_EDIT_LOCAL_ORIGIN, PRODUCT_EDIT_TEST_BRAND, resolveProductEditAccess } from "../products-admin/domain/ProductEditAccess";
 import { baseOf, higherTiers, lima, money, stateOf, states, type Item } from "./offers";
 import BulkOffersDialog from "./BulkOffersDialog";
@@ -30,7 +31,11 @@ export default function OffersAdminPage() {
 function Workspace({ brand, authorized }: { brand: string; authorized: boolean }) {
   const [params, setParams] = useSearchParams();
   const requested = params.get("producto");
-  const [items, setItems] = useState<Item[]>([]);
+  const { configuration } = useAdminAuth();
+  const campaigns = configuration?.campaigns ?? [];
+  const [campaignId, setCampaignId] = useState("");
+  const [preview, setPreview] = useState<ProtectedProduct | null>(null);
+  const [items, setItems] = useState<ProtectedProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
@@ -78,12 +83,14 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
     setParams({}, { replace: true });
   }, [requested, items, loading, failed, setParams]);
   const categories = useMemo(() => [...new Set(items.map(i => i.category?.name).filter((n): n is string => !!n))].sort(), [items]);
-  const matches = items.filter(i => (!category || i.category?.name === category) &&
+  const campaign = campaigns.find(c => c.id === campaignId);
+  const members = campaignId ? items.filter(item => belongsToCampaign(item, campaignId)) : items;
+  const matches = members.filter(i => (!category || i.category?.name === category) &&
     fold([i.name, i.code].join(" ")).includes(fold(query.trim())));
   const rows = matches.filter(i => filter === "Todos" || stateOf(i, now) === filter)
     .sort((a,b) => Number(!!b.offer) - Number(!!a.offer) || a.name.localeCompare(b.name, "es"));
   const visible = rows.slice(0, limit);
-  const chosen = items.filter(item => checked.has(item.id));
+  const chosen = members.filter(item => checked.has(item.id));
   const hiddenCount = chosen.length - visible.filter(item => checked.has(item.id)).length;
   function toggle(group: Item[], selected: boolean) {
     setChecked(previous => {
@@ -118,10 +125,23 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
             <select aria-label="Categoría" value={category} onChange={e => { setCategory(e.target.value); setLimit(pageSize); }}>
               <option value="">Categorías</option>{categories.map(c => <option key={c}>{c}</option>)}
             </select>
+            <select aria-label="Campaña" value={campaignId} onChange={e => {
+              setCampaignId(e.target.value); setChecked(new Set()); setLimit(pageSize); setNotice("");
+            }}>
+              <option value="">Todas las campañas</option>
+              {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
             <select aria-label="Estado de oferta" value={filter} onChange={e => choose(e.target.value)}>
               <option value="Todos">Estados</option>{states.map(s => <option key={s}>{s}</option>)}
             </select>
           </div>
+          {campaign && <div className="wo-campaign">
+            <span><strong>{campaign.name}</strong> · {members.length} productos asociados</span>
+            <button disabled={!members.length} onClick={() => {
+              setQuery(""); setCategory(""); choose("Todos");
+              setChecked(new Set(members.map(item => item.id)));
+            }}>Seleccionar campaña completa ({members.length})</button>
+          </div>}
           <div className="wo-selection">
             <label><input type="checkbox" disabled={!visible.length}
               ref={el => { if (el) el.indeterminate = visible.some(i => checked.has(i.id)) && !visible.every(i => checked.has(i.id)); }}
@@ -143,8 +163,10 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
             const fmt = (v: number) => pen ? money(v) : [item.pricing.currency, v.toFixed(2)].join(" ");
             return <article className="wo-row" data-selected={checked.has(item.id)} key={item.id}>
               <div className="wo-pick">
-                <input type="checkbox" aria-label={`Seleccionar ${item.code || item.name}`} checked={checked.has(item.id)}
-                  onChange={e => toggle([item], e.target.checked)} />
+                <label className="wo-hit"><input type="checkbox" aria-label={`Seleccionar ${item.code || item.name}`} checked={checked.has(item.id)}
+                  onChange={e => toggle([item], e.target.checked)} /></label>
+                <button type="button" className="wo-eye" title="Vista rápida" aria-label={`Ver producto ${item.code || item.name}`}
+                  onClick={() => setPreview(item)}><Eye size={17} aria-hidden="true" /></button>
                 <span><strong>{item.name}</strong><small>{item.code} · {item.status === "PUBLISHED" ? "Publicado" : item.status === "DRAFT" ? "Borrador" : item.status}</small></span></div>
               <div><small className="wo-mobile">Regular</small>{base ? fmt(base) : "Sin precio"}</div>
               <div><small className="wo-mobile">Oferta</small><b>{offer ? fmt(offer.unitPrice) : "—"}</b>
@@ -160,7 +182,9 @@ function Workspace({ brand, authorized }: { brand: string; authorized: boolean }
           {rows.length > limit && <button className="wo-more" onClick={() => setLimit(v => v + pageSize)}>Ver más · {limit} de {rows.length}</button>}
         </section>
       </>}
-      {batch && <BulkOffersDialog brand={brand} items={batch} editable={editable}
+      {preview && <OfferProductPreview item={preview} close={() => setPreview(null)}
+        campaigns={campaigns.filter(c => belongsToCampaign(preview, c.id)).map(c => c.name)} />}
+      {batch && <BulkOffersDialog campaignName={campaign?.name} brand={brand} items={batch} editable={editable}
         close={() => setBatch(null)} refresh={() => refresh("")} />}
       {selected && <OfferEditor item={selected} brand={brand} editable={editable} close={() => setSelected(null)} refresh={refresh} />}
     </main>

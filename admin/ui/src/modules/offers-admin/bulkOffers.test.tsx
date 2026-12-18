@@ -11,7 +11,7 @@ vi.mock("./offers", async original => ({ ...await original<typeof import("./offe
 vi.mock("../products-admin/integrations/JungCoreProtectedProducts", () => ({ loadProtectedBrandProducts: vi.fn() }));
 vi.mock("../admin-auth/context/AdminAuthContext", () => ({
   useOptionalAdminAuth: () => null,
-  useAdminAuth: () => ({ status:"authenticated", configuration:{ brandId:"b" },
+  useAdminAuth: () => ({ status:"authenticated", configuration:{ brandId:"b", campaigns:[{id:"c1",name:"Navidad"},{id:"c2",name:"Verano"}] },
     session:{ authenticated:true, user:{id:"user"}, accesses:[{brand:{slug:"wooly",id:"b"},role:"VIEWER"}] } }),
 }));
 const item: Item = { id:"1", name:"Rosas", code:"R1", status:"DRAFT", category:null, offer:null,
@@ -75,5 +75,31 @@ it("selecciona todos los filtrados más allá de la página y conserva solo simu
   fireEvent.change(screen.getByPlaceholderText("0.00"),{target:{value:"30"}});
   expect(screen.getByText(/24 elegibles/)).toBeVisible();
   expect(screen.queryByText("Revisar lote")).not.toBeInTheDocument();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("aísla campañas, incluye resultados no visibles y permite revisar sin perder la selección", async () => {
+  vi.mocked(loadProtectedBrandProducts).mockResolvedValue(Array.from({length:26}, (_,i)=>({
+    ...item, id:String(i), code:"F"+i, slug:"a", description:"Ramo para regalo", image:null,
+    media:{primary:null,gallery:[]}, campaigns:[{campaignId:i === 25 ? "c2" : "c1"}],
+    inventory:{tracked:true,availabilityOverride:null,balances:[]}, merchandising:null,
+  })));
+  render(<MemoryRouter><OffersAdminPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText("Seleccionar F0"));
+  fireEvent.change(screen.getByLabelText("Campaña"), { target:{value:"c2"} });
+  expect(screen.getByText("Ofertas masivas")).toBeDisabled();
+  expect(screen.getByText("Seleccionar campaña completa (1)")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Campaña"), { target:{value:"c1"} });
+  fireEvent.change(screen.getByLabelText("Buscar producto"), { target:{value:"F24"} });
+  fireEvent.click(screen.getByText("Seleccionar campaña completa (25)"));
+  expect(screen.getByText(/25 seleccionados · 5 fuera/)).toBeVisible();
+  fireEvent.click(screen.getByLabelText("Ver producto F0"));
+  expect(screen.getByText("Ramo para regalo")).toBeVisible();
+  expect(screen.getByText("Imagen no disponible")).toBeVisible();
+  fireEvent.click(screen.getByText("Volver a ofertas"));
+  expect(screen.getByLabelText("Seleccionar F0")).toBeChecked();
+  fireEvent.click(screen.getByText("Ofertas masivas"));
+  expect(screen.getByText(/25 seleccionados$/, {selector:".wo-summary"})).toBeVisible();
+  expect(screen.queryByText(/F25 · Rosas/)).toBeNull();
   expect(save).not.toHaveBeenCalled();
 });

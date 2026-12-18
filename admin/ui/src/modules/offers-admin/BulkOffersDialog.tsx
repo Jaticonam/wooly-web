@@ -5,13 +5,14 @@ import { applyOffers, operations, planOffers, type Result, type Rule } from "./b
 
 interface Props {
   items: Item[];
+  campaignName?: string;
   brand: string;
   editable: boolean;
   close: () => void;
   refresh: () => void;
 }
 
-export default function BulkOffersDialog({ items, brand, editable, close, refresh }: Props) {
+export default function BulkOffersDialog({ items, brand, editable, close, refresh, campaignName }: Props) {
   const [rule, setRule] = useState<Rule>({ operation: "Crear", mode: "Porcentaje", raw: "", start: "", end: "" });
   const [review, setReview] = useState<ReturnType<typeof planOffers> | null>(null);
   const [progress, setProgress] = useState<{ completed: number; item: Item } | null>(null);
@@ -47,6 +48,7 @@ export default function BulkOffersDialog({ items, brand, editable, close, refres
   }
   return <AdminModal open size="drawer-wide" title={result ? "Resultado del lote" : review ? "Confirmar ofertas" : "Ofertas masivas"} onClose={exit}>
     <div className="wo wo-bulk">
+      {campaignName && <small>Campaña · <strong>{campaignName}</strong> · La oferta se aplica a los productos seleccionados y tiene vigencia propia.</small>}
       {progress ? <>
         <div role="status">
           <strong>{progress.completed} de {total} confirmadas · {progress.item.code} {progress.item.name}</strong>

@@ -28,6 +28,8 @@ export interface AdminProductsResult {
   error: Error | null;
   categories: { id: string; name: string }[];
   reload: () => Promise<void>;
+  // Instantánea devuelta por la lectura autenticada, no por el estado anterior del hook.
+  reloadSnapshot?: () => Promise<Product[]>;
   // Metadatos de lectura; opcionales para consumidores y dobles existentes.
   lastSuccessfulAt?: number | null;
   isFetching?: boolean;
@@ -70,6 +72,13 @@ export function useAdminProducts(brandId?: string): AdminProductsResult {
     },
   });
 
+  const reloadSnapshot = async (): Promise<Product[]> => {
+    if (!protectedReady) throw new Error("WOOLY_ADMIN_BRAND_REQUIRED");
+    const result = await protectedCatalog.refetch({ throwOnError: true, cancelRefetch: true });
+    if (!result.isSuccess || !result.data) throw new Error("WOOLY_ADMIN_CATALOG_NOT_CONFIRMED");
+    return result.data.products;
+  };
+
   return {
     data: protectedReady && protectedCatalog.isSuccess ? protectedCatalog.data?.products ?? [] : [],
     isLoading: !brandId || protectedCatalog.isLoading,
@@ -78,6 +87,7 @@ export function useAdminProducts(brandId?: string): AdminProductsResult {
     lastSuccessfulAt: protectedReady && protectedCatalog.dataUpdatedAt > 0 ? protectedCatalog.dataUpdatedAt : null,
     isFetching: protectedReady && protectedCatalog.isFetching,
     categories: protectedReady && protectedCatalog.isSuccess ? protectedCatalog.data?.categories ?? [] : [],
-    reload: async () => { if (protectedReady) await protectedCatalog.refetch({ throwOnError: true }); },
+    reload: async () => { if (protectedReady) await reloadSnapshot(); },
+    reloadSnapshot,
   };
 }

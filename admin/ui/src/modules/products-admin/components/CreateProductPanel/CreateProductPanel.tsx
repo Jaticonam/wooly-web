@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { Lock, Package, Tag, Images, Plus, CheckCircle2, Warehouse } from "lucide-react";
+import { Lock, Package, Tag, Plus, CheckCircle2, ChevronDown, ChevronRight } from "lucide-react";
 import AdminModal from "@/modules/admin/components/AdminModal/AdminModal";
 import ProductCodeImageMatches from "./ProductCodeImageMatches";
 import {
@@ -22,10 +22,12 @@ export default function CreateProductPanel({
   provider = jungCoreProductCreation,
   access,
   onOpenExisting,
+  onCreated,
 }: {
   provider?: ProductCreationProvider;
-  access?: { allowed: boolean; reason: string };
+  access?: { allowed: boolean; reason: string; canContinue?: boolean };
   onOpenExisting?: (id: string) => boolean;
+  onCreated?: (product: CreatedCanonicalProduct) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<ProductCreationOptions | null>(null);
@@ -33,6 +35,9 @@ export default function CreateProductPanel({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<CreatedCanonicalProduct | null>(null);
+  const [openingProfile, setOpeningProfile] = useState(false);
+  const [handoffError, setHandoffError] = useState("");
+  const [showAdditional, setShowAdditional] = useState(false);
   const [code, setCode] = useState("");
   const [barcode, setBarcode] = useState("");
   const [sunatCode, setSunatCode] = useState("");
@@ -102,6 +107,8 @@ export default function CreateProductPanel({
     setCategoryId("");
     setPrices({});
     setCreated(null);
+    setHandoffError("");
+    setShowAdditional(false);
     setUncertain(false);
     setReview(null);
     setRecovery(null);
@@ -114,28 +121,6 @@ export default function CreateProductPanel({
     if (!created && (dirty || uncertain) && !window.confirm(uncertain ? "El resultado del alta no está confirmado. Verifica el código en CORE antes de repetirla. ¿Cerrar el formulario?" : "Hay datos sin guardar. ¿Cerrar y descartar el alta?")) return;
     loadGeneration.current += 1;
     setOpen(false);
-  }
-
-  async function checkIdentity() {
-    if (!allowed || !options || !provider.checkIdentity || !code.trim() ||
-        identityErrors.code || identityErrors.barcode || pending.current || uncertain) return;
-    pending.current = true;
-    setChecking(true);
-    setReview(null);
-    setCheckMessage("");
-    try {
-      const result = await provider.checkIdentity({brandId:options.id,code:code.trim(),barcode:barcode.trim() || undefined});
-      setReview(result);
-      if (result.pending) {
-        setUncertain(true);
-        setCheckMessage("Existe un alta pendiente. Consulta el registro de recuperación.");
-      }
-    } catch {
-      setCheckMessage("No se pudo verificar la identidad. Reintenta la consulta; CORE volverá a verificar antes del alta.");
-    } finally {
-      pending.current = false;
-      setChecking(false);
-    }
   }
 
   async function recover() {
@@ -196,9 +181,35 @@ export default function CreateProductPanel({
     </div>);
   }
 
+  // El alta confirmada nunca vuelve al formulario de escritura, incluso si falla la recarga.
+  async function continueToProfile(product: CreatedCanonicalProduct) {
+    if (!onCreated) return;
+    setOpeningProfile(true);
+    setHandoffError("");
+    try {
+      if (await onCreated(product)) {
+        loadGeneration.current += 1;
+        setOpen(false);
+      } else {
+        setHandoffError("Alta confirmada. No se pudo abrir el perfil. Reintenta la consulta.");
+      }
+    } catch {
+      setHandoffError("Alta confirmada. No se pudo actualizar el catálogo. Reintenta la consulta.");
+    } finally {
+      setOpeningProfile(false);
+    }
+  }
+
+  async function retryProfile() {
+    if (!created || pending.current || !(access?.canContinue ?? allowed)) return;
+    pending.current = true;
+    try { await continueToProfile(created); }
+    finally { pending.current = false; }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending.current || !options || uncertain || !allowed || hasConflict) return;
+    if (pending.current || !options || uncertain || !allowed || hasConflict || created) return;
     if (
       !validIdentity
     ) {
@@ -222,7 +233,24 @@ export default function CreateProductPanel({
     pending.current = true;
     setSubmitting(true);
     setError("");
+    setCheckMessage("");
     try {
+      // Consulta visible solo si hay conflicto. El proveedor repite su preflight justo antes del POST.
+      if (provider.checkIdentity) {
+        let result: CreationIdentityReview;
+        try {
+          result = await provider.checkIdentity({ brandId: options.id, code: code.trim(), barcode: barcode.trim() || undefined });
+        } catch {
+          setError("No se pudo verificar la identidad en CORE. Reintenta la consulta.");
+          return;
+        }
+        setReview(result);
+        if (result.pending) {
+          setUncertain(true);
+          return;
+        }
+        if (result.matches.length) return;
+      }
       const result = await provider.create({
         code: code.trim(), barcode: barcode.trim(), sunatCode: sunatCode.trim(),
         name: normalizeCreationName(name),
@@ -237,6 +265,7 @@ export default function CreateProductPanel({
         throw new Error("CORE no confirmó la identidad esperada. Verifica el código antes de repetir el alta.");
       }
       setCreated(result);
+      await continueToProfile(result);
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : "No se pudo crear el producto.";
       // Un error ambiguo posterior al POST no autoriza un segundo envío.
@@ -268,7 +297,6 @@ export default function CreateProductPanel({
         <AdminModal
           open
           title="Crear producto"
-          description="Registra un nuevo producto comercial de Wooly."
           size="drawer-wide"
           onClose={close}
         >
@@ -279,10 +307,10 @@ export default function CreateProductPanel({
               <p>{created.name}</p>
               <p>Código: <strong>{created.code}</strong></p>
               <p>Estado: {created.status}</p>
-              <p>Alta confirmada en CORE. Actualiza el catálogo desde Productos para consultar el nuevo borrador.</p>
-              <p>La publicación, las existencias y la gestión comercial se completan desde el perfil del producto.</p>
+              {openingProfile ? <p>Actualizando catálogo y abriendo perfil…</p> : handoffError ? <p role="alert" className="create-product-panel__error">{handoffError}</p> : <p>Alta confirmada en CORE.</p>}
               <div className="create-product-panel__actions">
-                <button type="button" onClick={close}>Cerrar</button>
+                <button type="button" disabled={openingProfile} onClick={close}>Cerrar</button>
+                {onCreated && <button type="button" className="wooly-button--primary" disabled={openingProfile || !(access?.canContinue ?? allowed)} onClick={() => void retryProfile()}>{handoffError ? "Reintentar consulta" : "Abrir perfil"}</button>}
               </div>
             </div>
           ) : (
@@ -291,14 +319,6 @@ export default function CreateProductPanel({
               onSubmit={(event) => void submit(event)}
               aria-busy={loading || submitting || checking}
             >
-              <div className="create-product-panel__intro">
-                <div>
-                  <span className="create-product-panel__eyebrow">ALTA DE PRODUCTO</span>
-                  <h3>Información comercial</h3>
-                  <p>Completa la identificación y, si corresponde, los precios. El producto se registra como borrador.</p>
-                </div>
-                <span className="create-product-panel__draft">Borrador</span>
-              </div>
               {!allowed && <p role="alert" className="wooly-create-product__warning">{access?.reason}</p>}
               {loading && (
                 <p role="status" className="create-product-panel__notice">
@@ -326,11 +346,11 @@ export default function CreateProductPanel({
                 className="create-product-panel__section"
                 disabled={!allowed || loading || submitting || checking || uncertain || !options}
               >
-                <legend><Package size={15} aria-hidden="true" /> 1. Identificación del producto</legend>
+                <legend><Package size={15} aria-hidden="true" /> Identificación</legend>
                 <div className="create-product-panel__grid">
                   <div className="create-product-panel__field">
                     <label htmlFor="create-product-code">Código</label>
-                    <input id="create-product-code" required value={code} aria-invalid={!!code && !!identityErrors.code} aria-describedby="creation-identity-help"
+                    <input id="create-product-code" required value={code} aria-invalid={!!code && !!identityErrors.code}
                       placeholder="Ej. OSO20CM"
                       onChange={(event) => setCode(event.target.value)} />
                   </div>
@@ -344,7 +364,13 @@ export default function CreateProductPanel({
                     setName={setName}
                     setDescription={setDescription}
                     autoFocus
+                    descriptionRows={2}
                   />
+                </div>
+                <button type="button" className="wooly-create-product__additionalToggle" aria-expanded={showAdditional} aria-controls="creation-additional" onClick={() => setShowAdditional(value => !value)}>
+                  {showAdditional ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />} Identificación adicional <span>Opcional</span>
+                </button>
+                <div id="creation-additional" className="create-product-panel__grid wooly-create-product__additional" hidden={!showAdditional}>
                   <div className="create-product-panel__field">
                     <label htmlFor="create-product-barcode">Código de barras</label>
                     <input id="create-product-barcode" value={barcode}
@@ -359,20 +385,15 @@ export default function CreateProductPanel({
                   </div>
 
                 </div>
-                <p id="creation-identity-help" className="create-product-panel__sectionHelp">El código es obligatorio. Código de barras y Código SUNAT son opcionales.</p>
-                <p className="create-product-panel__sectionHelp">Código: {code.trim().length}/64 · Nombre: {normalizeCreationName(name).length}/160 · Descripción: {description.trim().length}/4000</p>
                 {identityMessages.length > 0 && <ul className="wooly-create-product__validation" aria-live="polite">{identityMessages.map(([field, message]) => <li key={field}>{message}</li>)}</ul>}
                 {options && !options.categories.length && (
                   <p role="status">
                     CORE no tiene categorías activas disponibles para esta marca.
                   </p>
                 )}
-                {provider.checkIdentity && <div className="wooly-create-product__identityReview">
-                  <button type="button" className="wooly-button--neutral" disabled={!code.trim() || !!identityErrors.code || !!identityErrors.barcode || checking} onClick={() => void checkIdentity()}>{checking ? "Consultando CORE…" : "Verificar código y barras"}</button>
-                  {currentReview && !uncertain && (hasConflict ? <>
-                    <p className="wooly-create-product__warning">Identidad existente en WOOLY TEST. El alta está bloqueada.</p>
-                    {renderMatches(currentReview)}
-                  </> : <p>Sin coincidencias en WOOLY TEST. CORE confirmará la unicidad global al crear.</p>)}
+                {currentReview && !uncertain && hasConflict && <div className="wooly-create-product__identityReview">
+                  <p className="wooly-create-product__warning">Identidad existente en WOOLY TEST. El alta está bloqueada.</p>
+                  {renderMatches(currentReview)}
                 </div>}
               </fieldset>
 
@@ -380,41 +401,28 @@ export default function CreateProductPanel({
                 className="create-product-panel__section"
                 disabled={!allowed || loading || submitting || checking || uncertain || !options || options.priceLists.length !== 1}
               >
-                <legend><Tag size={15} aria-hidden="true" /> 2. Precios comerciales</legend>
+                <legend><Tag size={15} aria-hidden="true" /> Precios comerciales <span className="wooly-create-product__optional">· Opcional</span></legend>
                 {options?.priceLists.length === 1 ? (
                   <>
-                    <p className="create-product-panel__sectionHelp">
-                      Precios unitarios opcionales en {options.priceLists[0].currency} ·{" "}
-                      {options.priceLists[0].name}. Si ingresas precios, incluye 1 unidad.
-                    </p>
                     <ProductPriceFields
                       currency={options.priceLists[0].currency}
                       prices={prices}
                       setPrices={setPrices}
                       featured
                     />
-                    <div className="wooly-create-product__offerNote"><Lock size={14} aria-hidden="true" /> Oferta: no se registra durante el alta. Solo lectura en el perfil actual.</div>
                   </>
                 ) : (
                   <p className="create-product-panel__sectionHelp">
-                    Los precios se habilitan cuando CORE tiene una única lista
-                    predeterminada activa.
+                    Sin lista de precios disponible.
                   </p>
                 )}
               </fieldset>
 
-              <section className="wooly-create-product__media" aria-label="Consulta de fotografías">
-                <h3><Images size={16} aria-hidden="true" /> Fotografías por código <span>Solo lectura</span></h3>
-                {code.trim() ? <ProductCodeImageMatches code={code} /> : <p>Escribe el código para consultar fotografías disponibles. No se vinculan durante el alta.</p>}
-              </section>
-              <div className="create-product-panel__inventoryNote">
-                <strong><Warehouse size={15} aria-hidden="true" /> Inventario · después del alta</strong>
-                <p>Inventario: el stock se administra por ubicación después del alta.</p>
-              </div>
+              <ProductCodeImageMatches code={code} matchesOnly />
 
               <div className="create-product-panel__actions">
                 <span className="create-product-panel__actionsNote">
-                  {uncertain ? "Verificación requerida · CORE" : dirty ? "Datos sin guardar · Alta como borrador" : "Alta como borrador · CORE"}
+                  {uncertain ? "Verificación requerida · CORE" : "Se creará como borrador."}
                 </span>
                 <button type="button" className="wooly-button--neutral" disabled={submitting || checking} onClick={close}>
                   Cancelar

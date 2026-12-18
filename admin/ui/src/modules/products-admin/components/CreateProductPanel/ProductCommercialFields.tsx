@@ -14,6 +14,7 @@ interface IdentityFieldsProps {
   setName: (value: string) => void;
   setDescription: (value: string) => void;
   autoFocus?: boolean;
+  descriptionRows?: number;
 }
 
 export function ProductIdentityFields({
@@ -26,6 +27,7 @@ export function ProductIdentityFields({
   setName,
   setDescription,
   autoFocus = false,
+  descriptionRows = 3,
 }: IdentityFieldsProps) {
   return (
     <>
@@ -61,7 +63,7 @@ export function ProductIdentityFields({
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}
                       placeholder="Características, presentación y detalles relevantes"
-                      rows={3}
+                      rows={descriptionRows}
                     />
                   </div>
 

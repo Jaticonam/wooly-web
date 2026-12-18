@@ -17,8 +17,17 @@ import {
 import type { Product } from "@wooly/contracts/types/product";
 
 import ProductsAdminPage from "./ProductsAdminPage";
+import { resolveProductEditAccess, PRODUCT_EDIT_TEST_BRAND } from "../../domain/ProductEditAccess";
+import { jungCoreProtectedProductCreation } from "../../integrations/jungCore/JungCoreProtectedProductCreation";
 import { PRODUCT_ADMIN_PREFERENCES_KEY, loadProductAdminPreferences } from "../../domain/ProductAdminPreferences";
 
+vi.mock("../../domain/ProductEditAccess", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../domain/ProductEditAccess")>();
+  return { ...actual, resolveProductEditAccess: vi.fn(actual.resolveProductEditAccess) };
+});
+vi.mock("../../integrations/jungCore/JungCoreProtectedProductCreation", () => ({
+  jungCoreProtectedProductCreation: { loadOptions: vi.fn(), create: vi.fn() },
+}));
 vi.mock("@/modules/products-admin/hooks/useAdminProducts", () => ({
   PRODUCT_ADMIN_PROTECTED_MODE: false,
   useAdminProducts: vi.fn(),
@@ -967,4 +976,41 @@ it("persiste preferencias de presentación al remontar sin restaurar filtros ni 
   expect(loadProductAdminPreferences().columns.image).toBe(true);
   expect(reload).not.toHaveBeenCalled();
   expect(publishAdminProduct).not.toHaveBeenCalled();
+});
+
+it("abre el perfil real del alta confirmada tras recargar el catálogo, sin publicar",async()=>{
+  const brandId=PRODUCT_EDIT_TEST_BRAND;
+  const auth=vi.mocked(useAdminAuth).getMockImplementation()!();
+  vi.mocked(useAdminAuth).mockReturnValue({...auth, configuration:{...auth.configuration!,brandId}});
+  const originalGate=vi.mocked(resolveProductEditAccess).getMockImplementation()!;
+  // Simula autorización TEST; deja los editores bloqueados tras abrir para aislar el handoff.
+  vi.mocked(resolveProductEditAccess).mockImplementation(context=>context.productAvailable
+    ? {allowed:false,blockers:["ORIGIN"]} : {allowed:false,blockers:["PRODUCT"]});
+  const created={id:"new-core",code:"WPM-NEW",name:"Nuevo borrador",categoryId:"c",brandId,status:"DRAFT" as const};
+  const current:Product={id:created.id,code:created.code,title:created.name,description:"Dato leído de CORE",category:"flores",status:"borrador",price_1:12,price_6:10,img:""};
+  const reload=vi.fn().mockResolvedValue(undefined);
+  const initial={data:[] as Product[],isLoading:false,isFullCatalogLoaded:true,error:null,categories:[],reload};
+  const reloadSnapshot=vi.fn().mockImplementation(async()=>{
+    vi.mocked(useAdminProducts).mockReturnValue({...initial,data:[current],reloadSnapshot});
+    return [current];
+  });
+  vi.mocked(useAdminProducts).mockReturnValue({...initial,reloadSnapshot});
+  vi.mocked(jungCoreProtectedProductCreation.loadOptions).mockResolvedValue({id:brandId,name:"Wooly",categories:[{id:"c",name:"Flores"}],priceLists:[]});
+  vi.mocked(jungCoreProtectedProductCreation.create).mockResolvedValue(created);
+  try {
+    render(<MemoryRouter><ProductsAdminPage/></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button",{name:"+ Crear producto"}));
+    await waitFor(()=>expect(screen.getByLabelText("Categoría")).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Código"),{target:{value:created.code}});
+    fireEvent.change(screen.getByLabelText("Nombre"),{target:{value:created.name}});
+    fireEvent.change(screen.getByLabelText("Categoría"),{target:{value:"c"}});
+    fireEvent.click(screen.getByRole("button",{name:"Crear producto"}));
+    const profile=await screen.findByRole("dialog",{name:created.name});
+    expect(within(profile).getByText("Dato leído de CORE")).toBeVisible();
+    expect(within(profile).getByText("6 unidades")).toBeVisible();
+    expect(screen.queryByRole("dialog",{name:"Crear producto"})).not.toBeInTheDocument();
+    expect(reloadSnapshot).toHaveBeenCalledOnce();
+    expect(jungCoreProtectedProductCreation.create).toHaveBeenCalledOnce();
+    expect(publishAdminProduct).not.toHaveBeenCalled();
+  } finally {vi.mocked(resolveProductEditAccess).mockImplementation(originalGate);}
 });

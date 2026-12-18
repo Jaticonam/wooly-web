@@ -52,9 +52,8 @@ describe("CreateProductPanel", () => {
       screen.getByRole("dialog", { name: "Crear producto" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Crear producto" })).toHaveClass("admin-modal__dialog--drawer-wide");
-    expect(
-      screen.getByText("El código es obligatorio. Código de barras y Código SUNAT son opcionales."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", {name:/Identificación adicional/})).toHaveAttribute("aria-expanded","false");
+    expect(screen.getByLabelText("Código de barras")).not.toBeVisible();
     fireEvent.change(screen.getByLabelText("1 unidad"), {
       target: { value: "10" },
     });
@@ -142,7 +141,7 @@ describe("CreateProductPanel", () => {
     expect(screen.getByLabelText("1 unidad").closest(".wooly-create-prices__unit")).not.toBeNull();
     expect(screen.getByLabelText("3 unidades").closest(".wooly-create-prices__volume")).not.toBeNull();
     expect(screen.getByLabelText("6 unidades").closest(".wooly-create-prices__volume")).not.toBeNull();
-    expect(screen.getByText(/Oferta: no se registra durante el alta/)).toBeVisible();
+    expect(screen.queryByText(/Oferta: no se registra durante el alta/)).not.toBeInTheDocument();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     try {
       fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
@@ -236,7 +235,8 @@ it("muestra identidad existente y bloquea el alta sin realizar POST", async () =
   const open = vi.fn().mockReturnValue(true);
   render(<CreateProductPanel provider={core} onOpenExisting={open} />);
   await fill();
-  fireEvent.click(screen.getByRole("button",{name:"Verificar código y barras"}));
+  expect(screen.queryByRole("button",{name:"Verificar código y barras"})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Crear producto"}));
   await screen.findByText("Producto existente");
   expect(screen.getByRole("button",{name:"Crear producto"})).toBeDisabled();
   const confirm=vi.spyOn(window,"confirm").mockReturnValue(true);
@@ -271,4 +271,42 @@ it("reconoce solo una coincidencia exacta y no declara creada la identidad pendi
     expect(core.create).not.toHaveBeenCalled();
     expect(screen.queryByText("Producto creado correctamente")).not.toBeInTheDocument();
   } finally { confirm.mockRestore(); }
+});
+
+it("mantiene identificación opcional al plegarla y abre el perfil tras confirmar el alta", async () => {
+  const core=provider();
+  const onCreated=vi.fn().mockResolvedValue(true);
+  render(<CreateProductPanel provider={core} onCreated={onCreated} />);
+  await fill();
+  const toggle=screen.getByRole("button",{name:/Identificación adicional/});
+  fireEvent.click(toggle);
+  fireEvent.change(screen.getByLabelText("Código de barras"),{target:{value:"000123"}});
+  fireEvent.click(toggle);
+  expect(screen.getByLabelText("Código de barras")).not.toBeVisible();
+  fireEvent.click(screen.getByRole("button",{name:"Crear producto"}));
+  await waitFor(()=>expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(core.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({barcode:"000123"}));
+  expect(onCreated).toHaveBeenCalledExactlyOnceWith(product);
+});
+it("reintenta únicamente lectura del perfil cuando el alta ya fue confirmada", async () => {
+  const core=provider();
+  const onCreated=vi.fn().mockRejectedValueOnce(new Error("READ_FAILED")).mockResolvedValueOnce(true);
+  render(<CreateProductPanel provider={core} onCreated={onCreated} />);
+  await fill();
+  fireEvent.click(screen.getByRole("button",{name:"Crear producto"}));
+  const retry=await screen.findByRole("button",{name:"Reintentar consulta"});
+  expect(screen.getByText("Producto creado correctamente")).toBeVisible();
+  fireEvent.click(retry);
+  await waitFor(()=>expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(core.create).toHaveBeenCalledOnce();
+  expect(onCreated).toHaveBeenCalledTimes(2);
+});
+it("no escribe si la prevalidación automática falla", async () => {
+  const core={...provider(),checkIdentity:vi.fn().mockRejectedValue(new Error("READ_FAILED"))};
+  render(<CreateProductPanel provider={core} />);
+  await fill();
+  fireEvent.click(screen.getByRole("button",{name:"Crear producto"}));
+  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo verificar la identidad");
+  expect(screen.getByRole("button",{name:"Crear producto"})).toBeEnabled();
+  expect(core.create).not.toHaveBeenCalled();
 });

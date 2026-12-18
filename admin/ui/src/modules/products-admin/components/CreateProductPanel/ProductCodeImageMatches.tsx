@@ -6,7 +6,7 @@ import {
   type ProductCodeImage,
 } from "./WoolyProductCodeImages";
 
-export default function ProductCodeImageMatches({ code }: { code: string }) {
+export default function ProductCodeImageMatches({ code, matchesOnly = false }: { code: string; matchesOnly?: boolean }) {
   const [result, setResult] = useState<{ code: string; images: ProductCodeImage[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -54,7 +54,7 @@ export default function ProductCodeImageMatches({ code }: { code: string }) {
     };
   }, [current, valid]);
 
-  if (!current) return null;
+  if (!current || (matchesOnly && (!valid || loading || error || result?.code !== current || !result.images.length))) return null;
   return (
     <div className="create-product-panel__imageMatches" aria-live="polite">
       <span className="create-product-panel__imageHeading">Fotografías del código</span>
@@ -75,7 +75,7 @@ export default function ProductCodeImageMatches({ code }: { code: string }) {
             ))}
           </div>
           <span className="create-product-panel__imageNote">
-            {result.images.length} fotografía(s) disponibles. Consulta de solo lectura; no se vinculan al crear el producto.
+            {result.images.length} {matchesOnly ? "fotografía(s) · Solo lectura. No se vinculan durante el alta." : "fotografía(s) disponibles. Consulta de solo lectura; no se vinculan al crear el producto."}
           </span>
         </>
       ) : (

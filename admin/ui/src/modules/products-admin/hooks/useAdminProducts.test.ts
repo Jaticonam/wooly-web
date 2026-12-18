@@ -109,3 +109,17 @@ it("propaga el fallo de recarga manual sin simular una lectura exitosa", async (
   expect(result.current.lastSuccessfulAt).toBe(lastSuccess);
   unmount(); queryClient.clear();
 });
+
+it("entrega snapshot de lectura nueva y no reutiliza catálogo previo ante error", async () => {
+  vi.mocked(loadAdminSession).mockResolvedValue(session);
+  vi.mocked(loadBrandAdminConfiguration).mockResolvedValue(configuration);
+  vi.mocked(loadProtectedBrandProducts).mockResolvedValue([]);
+  const {queryClient,wrapper}=setup();
+  const {result,unmount}=renderHook(()=>useAdminProducts("b"),{wrapper});
+  await waitFor(()=>expect(result.current.isFullCatalogLoaded).toBe(true));
+  await act(async()=>{expect(await result.current.reloadSnapshot!()).toEqual([]);});
+  expect(loadProtectedBrandProducts).toHaveBeenCalledTimes(2);
+  vi.mocked(loadProtectedBrandProducts).mockRejectedValueOnce(new Error("CORE offline"));
+  await act(async()=>{await expect(result.current.reloadSnapshot!()).rejects.toThrow("CORE offline");});
+  unmount();queryClient.clear();
+});

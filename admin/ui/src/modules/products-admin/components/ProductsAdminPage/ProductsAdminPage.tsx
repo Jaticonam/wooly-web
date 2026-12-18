@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   Boxes,
@@ -72,6 +72,8 @@ import { createCatalogWorkspaceHandoff } from "@/modules/catalog-tools/domain/Ca
 
 import CreateProductPanel from "../CreateProductPanel/CreateProductPanel";
 import { jungCoreProtectedProductCreation } from "../../integrations/jungCore/JungCoreProtectedProductCreation";
+import type { CreatedCanonicalProduct } from "../../integrations/jungCore/JungCoreProductCreation";
+import { resolveCreatedProfile } from "../../domain/ProductCreationHandoff";
 
 import "./ProductsAdminPage.css";
 import ProductCommercialEditor from "../ProductDetailDrawer/ProductCommercialEditor";
@@ -140,6 +142,7 @@ export default function ProductsAdminPage() {
     lastSuccessfulAt,
     isFetching,
     reload,
+    reloadSnapshot,
   } = useAdminProducts(auth.configuration?.brandId);
 
   const isReady = !!auth.configuration?.brandId && isFullCatalogLoaded && !error;
@@ -213,6 +216,35 @@ export default function ProductsAdminPage() {
     readiness: AdminPublicationReadiness;
   } | null>(null);
   const [publicationSubmitting, setPublicationSubmitting] = useState(false);
+
+  // Permite reconsultar tras un fallo de catálogo, nunca saltar sesión, marca, rol u origen.
+  const canContinueCreation = creationBlockers.every(blocker => blocker === "CATALOG") &&
+    !bulkPublishing && !publicationReview && !selectedProduct;
+  const creationSessionId = auth.session?.user.id;
+  const creationScope = useRef<{brandId?: string; userId?: string; allowed: boolean} | null>(null);
+  useLayoutEffect(() => {
+    creationScope.current = { brandId, userId: creationSessionId, allowed: canContinueCreation };
+    return () => { creationScope.current = null; };
+  }, [brandId, creationSessionId, canContinueCreation]);
+
+  const openCreatedProfile = async (created: CreatedCanonicalProduct): Promise<boolean> => {
+    const initial = creationScope.current;
+    if (!initial?.allowed || !initial.userId || initial.brandId !== created.brandId ||
+        !reloadSnapshot || refreshing.current || publishing.current) return false;
+    refreshing.current = true;
+    try {
+      const snapshot = await reloadSnapshot();
+      const current = creationScope.current;
+      if (!current?.allowed || current.brandId !== initial.brandId || current.userId !== initial.userId ||
+          publishing.current) return false;
+      const confirmed = resolveCreatedProfile(snapshot, created, current.brandId);
+      if (!confirmed) return false;
+      setSelectedProduct(confirmed);
+      return true;
+    } finally {
+      refreshing.current = false;
+    }
+  };
 
   const closePublicationReview = () => {
     if (publicationSubmitting) return;
@@ -473,6 +505,7 @@ export default function ProductsAdminPage() {
           </div>
 
           <CreateProductPanel provider={jungCoreProtectedProductCreation}
+            onCreated={openCreatedProfile}
             onOpenExisting={id => {
               if (creationBlockers.length || !catalogActionsReady || bulkPublishing || publicationReview || publishing.current) return false;
               const existing = products.find(product => product.id === id);
@@ -480,7 +513,7 @@ export default function ProductsAdminPage() {
               setSelectedProduct(existing);
               return true;
             }}
-            access={{ allowed: creationBlockers.length === 0, reason: creationBlockers.length ? `Alta restringida a CORE TEST · ${creationBlockers.join(" · ")}` : "" }} />
+            access={{ allowed: creationBlockers.length === 0, canContinue: canContinueCreation, reason: creationBlockers.length ? `Alta restringida a CORE TEST · ${creationBlockers.join(" · ")}` : "" }} />
 
           <div className="products-admin-page__syncActions" role="group" aria-label="Consulta de productos">
             <button

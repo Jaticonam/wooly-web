@@ -606,7 +606,7 @@ describe(
 
         fireEvent.change(
           screen.getByLabelText(
-            "Nombre de badge",
+            "Nombre de etiqueta",
           ),
           {
             target: {
@@ -618,7 +618,7 @@ describe(
 
         fireEvent.change(
           screen.getByLabelText(
-            "Icono de badge",
+            "Icono de etiqueta",
           ),
           {
             target: {
@@ -627,6 +627,10 @@ describe(
             },
           },
         );
+
+        fireEvent.click(screen.getByRole("button", { name: "Usar icono ⭐" }));
+        expect(screen.getByRole("status", { name: "Vista previa" })).toHaveTextContent("⭐ Recién llegado");
+        fireEvent.click(screen.getByRole("button", { name: "Usar icono ✨" }));
 
         fireEvent.change(
           screen.getByLabelText(
@@ -645,7 +649,7 @@ describe(
             "button",
             {
               name:
-                "Crear badge",
+                "Crear etiqueta",
             },
           ),
         );
@@ -746,7 +750,7 @@ describe(
 
         fireEvent.change(
           screen.getByLabelText(
-            "Nombre de badge",
+            "Nombre de etiqueta",
           ),
           {
             target: {
@@ -758,7 +762,7 @@ describe(
 
         fireEvent.change(
           screen.getByLabelText(
-            "Estado de badge",
+            "Estado de etiqueta",
           ),
           {
             target: {
@@ -863,7 +867,7 @@ describe(
             "button",
             {
               name:
-                "Crear badge",
+                "Crear etiqueta",
             },
           ),
         ).toBeDisabled();

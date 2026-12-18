@@ -494,8 +494,8 @@ function editorTitle(
   }
 
   return editing
-    ? "Editar badge"
-    : "Nuevo badge";
+    ? "Editar etiqueta"
+    : "Nueva etiqueta";
 }
 
 function saveLabel(
@@ -520,7 +520,7 @@ function saveLabel(
     return "Crear campaña";
   }
 
-  return "Crear badge";
+  return "Crear etiqueta";
 }
 
 function parsePriority(
@@ -910,7 +910,7 @@ export default function CatalogMasterFormModal({
 
           if (!label) {
             throw new Error(
-              "El nombre del badge es obligatorio.",
+              "El nombre de la etiqueta es obligatorio.",
             );
           }
 
@@ -921,7 +921,7 @@ export default function CatalogMasterFormModal({
 
           if (!generatedSegment) {
             throw new Error(
-              "No fue posible generar la identidad interna del badge.",
+              "No fue posible generar la identidad interna de la etiqueta.",
             );
           }
 
@@ -1083,9 +1083,7 @@ export default function CatalogMasterFormModal({
                   placeholder="🧸"
                 />
 
-                <small>
-                  Emoji o símbolo.
-                </small>
+                <small>Emoji o símbolo.</small>
               </label>
 
               <AccentColorField
@@ -1304,9 +1302,7 @@ export default function CatalogMasterFormModal({
                   placeholder="⚡"
                 />
 
-                <small>
-                  Emoji o símbolo.
-                </small>
+                <small>Emoji o símbolo.</small>
               </label>
 
               <AccentColorField
@@ -1534,13 +1530,20 @@ export default function CatalogMasterFormModal({
         {editor.kind ===
         "badge" ? (
           <div className="catalog-master-form__grid catalog-master-form__grid--badge">
+            <div className="cs-preview" role="status" aria-label="Vista previa">
+              <span>Vista previa</span>
+              <strong style={{ borderColor: colorPickerValue(form.accentColor) }}>
+                <i style={{ backgroundColor: colorPickerValue(form.accentColor) }} />
+                {form.icon.trim()} {form.label.trim() || "Tu etiqueta"}
+              </strong>
+            </div>
             <label className="is-wide">
               <span>
                 Nombre
               </span>
 
               <input
-                aria-label="Nombre de badge"
+                aria-label="Nombre de etiqueta"
                 value={
                   form.label
                 }
@@ -1572,7 +1575,7 @@ export default function CatalogMasterFormModal({
                 </span>
 
                 <input
-                  aria-label="Icono de badge"
+                  aria-label="Icono de etiqueta"
                   value={
                     form.icon
                   }
@@ -1590,9 +1593,7 @@ export default function CatalogMasterFormModal({
                   placeholder="✨"
                 />
 
-                <small>
-                  Emoji o símbolo.
-                </small>
+                <small>Emoji o símbolo.</small>
               </label>
 
               <AccentColorField
@@ -1605,7 +1606,7 @@ export default function CatalogMasterFormModal({
                 wide={
                   false
                 }
-                helperText="Identidad visual del badge."
+                helperText="Identidad visual de la etiqueta."
                 onChange={(
                   value,
                 ) =>
@@ -1616,6 +1617,13 @@ export default function CatalogMasterFormModal({
                 }
               />
             </div>
+            <div className="cs-icons" role="group" aria-label="Iconos sugeridos">
+              {["✨", "⭐", "🔥", "🏷️", "🎁", "🌷"].map(icon => (
+                <button key={icon} type="button" disabled={saving} aria-pressed={form.icon === icon}
+                  aria-label={`Usar icono ${icon}`} onClick={() => updateField("icon", icon)}>{icon}</button>
+              ))}
+              <button type="button" disabled={saving} onClick={() => updateField("icon", "")}>Sin icono</button>
+            </div>
 
             <label className="is-wide">
               <span>
@@ -1623,7 +1631,7 @@ export default function CatalogMasterFormModal({
               </span>
 
               <select
-                aria-label="Estado de badge"
+                aria-label="Estado de etiqueta"
                 value={
                   form.status
                 }
@@ -1640,20 +1648,20 @@ export default function CatalogMasterFormModal({
                 }
               >
                 <option value="ACTIVE">
-                  Activo
+                  Activa
                 </option>
 
                 <option value="INACTIVE">
-                  Inactivo
+                  Inactiva
                 </option>
 
                 <option value="ARCHIVED">
-                  Archivado
+                  Archivada
                 </option>
               </select>
 
               <small>
-                Controla si el badge puede utilizarse.
+                Controla si la etiqueta puede utilizarse.
               </small>
             </label>
           </div>

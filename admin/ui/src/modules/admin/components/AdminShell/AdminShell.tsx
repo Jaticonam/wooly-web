@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
-  Boxes, ChevronDown, PanelLeftClose, PanelLeftOpen, ClipboardList,
+  Boxes, Layers3, Tags, ChevronDown, PanelLeftClose, PanelLeftOpen, ClipboardList,
   Database, Files, Images, KanbanSquare, List, LogOut, Megaphone,
   Settings2, Sheet, ShieldCheck, Store, Workflow, ExternalLink, LayoutDashboard,
 } from "lucide-react";
@@ -14,7 +14,7 @@ interface AdminShellProps {
   subtitle?: string;
 }
 
-type Group = "pedidos" | "integraciones";
+type Group = "pedidos" | "integraciones" | "configuracion";
 
 const isInSection = (path: string, section: string) =>
   path === section || path.startsWith(section + "/");
@@ -27,18 +27,23 @@ export default function AdminShell({
 }: AdminShellProps) {
   const adminAuth = useOptionalAdminAuth();
   const { pathname } = useLocation();
+  const inSettings = isInSection(pathname, "/admin/configuracion");
   const inOrders = isInSection(pathname, "/admin/pedidos");
   const inIntegrations = isInSection(pathname, "/admin/integrations");
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() =>
+    inSettings && typeof window !== "undefined" && Boolean(window.matchMedia?.("(max-width: 640px)").matches),
+  );
   const [openGroups, setOpenGroups] = useState<Record<Group, boolean>>({
+    configuracion: inSettings,
     pedidos: inOrders,
     integraciones: inIntegrations,
   });
 
   useEffect(() => {
+    if (inSettings) setOpenGroups(prev => ({ ...prev, configuracion: true }));
     if (inOrders) setOpenGroups((prev) => ({ ...prev, pedidos: true }));
     if (inIntegrations) setOpenGroups((prev) => ({ ...prev, integraciones: true }));
-  }, [inOrders, inIntegrations]);
+  }, [inOrders, inIntegrations, inSettings]);
 
   const toggleGroup = (group: Group) => {
     if (collapsed) setCollapsed(false);
@@ -160,10 +165,29 @@ export default function AdminShell({
               )}
             </div>
 
-            <NavLink to="/admin/configuracion/catalogo" className={itemClass} title="Configuración">
-              <span className="wooly-admin-shell__navIcon"><Settings2 size={19} strokeWidth={2} /></span>
-              <span className="wooly-admin-shell__navLabel">Configuración</span>
-            </NavLink>
+            <div className="wooly-admin-shell__navGroup">
+              <div className="wooly-admin-shell__groupHeader">
+                <NavLink to="/admin/configuracion/catalogo" className={inSettings ? "is-active" : ""} title="Configuración">
+                  <span className="wooly-admin-shell__navIcon"><Settings2 size={19} aria-hidden="true" /></span>
+                  <span className="wooly-admin-shell__navLabel">Configuración</span>
+                </NavLink>
+                <button type="button" className="wooly-admin-shell__disclosure"
+                  onClick={() => toggleGroup("configuracion")} aria-label="Desplegar Configuración"
+                  aria-expanded={openGroups.configuracion && !collapsed} aria-controls="settings-submenu">
+                  <ChevronDown size={16} className={openGroups.configuracion ? "is-open" : ""} />
+                </button>
+              </div>
+              {openGroups.configuracion && !collapsed && (
+                <div id="settings-submenu" className="wooly-admin-shell__submenu">
+                  <NavLink to="/admin/configuracion/catalogo" className={itemClass}>
+                    <Layers3 size={16} aria-hidden="true" /> Categorías
+                  </NavLink>
+                  <NavLink to="/admin/configuracion/etiquetas" className={itemClass}>
+                    <Tags size={16} aria-hidden="true" /> Etiquetas comerciales
+                  </NavLink>
+                </div>
+              )}
+            </div>
           </div>
         </nav>
 

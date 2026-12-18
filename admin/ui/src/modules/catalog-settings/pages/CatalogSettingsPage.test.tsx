@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import type {
   ReactNode,
 } from "react";
@@ -265,7 +266,7 @@ describe(
       "mantiene la lectura canónica y habilita acciones para ADMIN",
       () => {
         render(
-          <CatalogSettingsPage />,
+          <MemoryRouter initialEntries={["/admin/configuracion/catalogo"]}><CatalogSettingsPage /></MemoryRouter>,
         );
 
         expect(
@@ -296,76 +297,28 @@ describe(
       },
     );
 
-    it(
-      "cambia la acción de creación según el maestro activo",
-      () => {
-        render(
-          <CatalogSettingsPage />,
-        );
+    it("muestra etiquetas comerciales en su ruta y conserva el acceso a categorías", () => {
+      render(<MemoryRouter initialEntries={["/admin/configuracion/etiquetas"]}>
+        <CatalogSettingsPage section="badges" />
+      </MemoryRouter>);
+      expect(screen.getByRole("link", { name: /Categorías/ })).toHaveAttribute("href", "/admin/configuracion/catalogo");
+      expect(screen.getByRole("button", { name: "Nueva etiqueta" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Editar etiqueta Nuevo" })).toBeEnabled();
+      expect(screen.getByText("Activa")).toBeVisible();
+    });
 
-        fireEvent.click(
-          screen.getByRole(
-            "tab",
-            {
-              name:
-                /Campañas 0/,
-            },
-          ),
-        );
-
-        expect(
-          screen.getByRole(
-            "button",
-            {
-              name:
-                "Nueva campaña",
-            },
-          ),
-        ).toBeInTheDocument();
-
-        expect(
-          screen.getByText(
-            "Sin campañas canónicas",
-          ),
-        ).toBeInTheDocument();
-
-        fireEvent.click(
-          screen.getByRole(
-            "tab",
-            {
-              name:
-                /Badges 1/,
-            },
-          ),
-        );
-
-        expect(
-          screen.getByRole(
-            "button",
-            {
-              name:
-                "Nuevo badge",
-            },
-          ),
-        ).toBeInTheDocument();
-
-        expect(
-          screen.getByRole(
-            "button",
-            {
-              name:
-                "Editar badge Nuevo",
-            },
-          ),
-        ).toBeInTheDocument();
-      },
-    );
+    it("oculta las acciones de etiquetas para VIEWER", () => {
+      testState.auth = createAuth("VIEWER");
+      render(<MemoryRouter><CatalogSettingsPage section="badges" /></MemoryRouter>);
+      expect(screen.getByText("Nuevo")).toBeVisible();
+      expect(screen.queryByRole("button", { name: /etiqueta/i })).toBeNull();
+    });
 
     it(
       "abre el formulario de edición de categoría",
       () => {
         render(
-          <CatalogSettingsPage />,
+          <MemoryRouter initialEntries={["/admin/configuracion/catalogo"]}><CatalogSettingsPage /></MemoryRouter>,
         );
 
         fireEvent.click(
@@ -407,7 +360,7 @@ describe(
           );
 
         render(
-          <CatalogSettingsPage />,
+          <MemoryRouter initialEntries={["/admin/configuracion/catalogo"]}><CatalogSettingsPage /></MemoryRouter>,
         );
 
         expect(
@@ -451,7 +404,7 @@ describe("Lazy category registry integration", () => {
     "opens the selected category for %s without eager requests",
     async (role) => {
       testState.auth = createAuth(role);
-      render(<CatalogSettingsPage />);
+      render(<MemoryRouter initialEntries={["/admin/configuracion/catalogo"]}><CatalogSettingsPage /></MemoryRouter>);
       expect(loadAdminCategoryAttributes).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Atributos de Peluches" }));
       await waitFor(() =>

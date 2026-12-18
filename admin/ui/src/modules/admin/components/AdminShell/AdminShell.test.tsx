@@ -60,3 +60,11 @@ describe("AdminShell 2.0 / W-SIDEBAR-01", () => {
     expect(screen.getByRole("link", { name: "Listado de pedidos" })).toBeInTheDocument();
   });
 });
+
+it("permite abrir y contraer las secciones de configuración", () => {
+  renderAt("/admin/configuracion/etiquetas");
+  expect(screen.getByRole("link", { name: "Etiquetas comerciales" })).toHaveClass("is-active");
+  expect(screen.getByRole("link", { name: "Categorías" })).toHaveAttribute("href", "/admin/configuracion/catalogo");
+  fireEvent.click(screen.getByRole("button", { name: "Desplegar Configuración" }));
+  expect(screen.queryByRole("link", { name: "Etiquetas comerciales" })).toBeNull();
+});

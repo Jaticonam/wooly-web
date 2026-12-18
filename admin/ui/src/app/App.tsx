@@ -187,9 +187,11 @@ export default function App() {
                       <Route
                         path="/admin/configuracion/catalogo"
                         element={
-                          <CatalogSettingsPage />
+                          <CatalogSettingsPage key="categories" />
                         }
                       />
+                      <Route path="/admin/configuracion/etiquetas"
+                        element={<CatalogSettingsPage key="badges" section="badges" />} />
                     </Route>
 
                     <Route
